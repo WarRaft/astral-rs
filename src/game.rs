@@ -9,9 +9,10 @@
 //! A turn: each supply +1, a card drawn, own beasts' `turn`; then one
 //! action (a card, or 2 of a supply stocked); then own beasts fight what's
 //! across in their lane, or the lamp. The beast in the beam's lane hits
-//! harder, whoever's it is; the beam moves a lane once both have gone.
+//! harder, whoever's it is; so does one whose element is the opposite of
+//! the beast's it hits; the beam moves a lane once both have gone.
 
-use crate::cards::{Act, Amount, Card, MOST, STOCK as CARDS, SUITS, Suit, Target, Trigger};
+use crate::cards::{Act, Amount, Card, MOST, STOCK, SUITS, Suit, Target, Trigger, stock};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -20,7 +21,10 @@ pub const LANES: usize = 4;
 pub const FLAME: i32 = 30;
 pub const HAND: usize = 7;
 pub const BEAM: i32 = 2;
-pub const STOCK: i32 = 2;
+/// A supply stocked in place of a card.
+pub const FILL: i32 = 2;
+/// A blow or a signal of the opposite element is so much stronger.
+pub const OPPOSED: i32 = 2;
 /// From this turn the oil runs out: a lamp dims by itself, so a duel ends.
 pub const LATE: u32 = 40;
 /// Triggers that may go off in one action.
@@ -38,7 +42,7 @@ pub struct Afloat {
 #[derive(Clone, Debug)]
 pub struct Side {
     pub flame: i32,
-    pub supply: [i32; 4],
+    pub supply: [i32; SUITS.len()],
     pub hand: Vec<usize>,
     pub deck: Vec<usize>,
     pub spent: Vec<usize>,
@@ -62,7 +66,7 @@ pub enum Event {
     Fight { side: usize, lane: usize },
     /// A card's trigger went off (not `play`: that's `Play`).
     Fire { side: usize, card: usize, lane: usize, on: Trigger },
-    Supply { side: usize, supply: [i32; 4] },
+    Supply { side: usize, supply: [i32; SUITS.len()] },
     Attack { side: usize, lane: usize, attack: i32 },
     /// A beast's health now; 0 or less: dead.
     Health { side: usize, lane: usize, health: i32 },
@@ -97,16 +101,17 @@ struct Fired {
 }
 
 impl State {
-    /// Both with one of each of the game's own cards.
+    /// Both with the game's own deck.
     pub fn stock(seed: u64) -> State {
-        let deck: Vec<usize> = (0..CARDS.len()).collect();
-        State::new(seed, CARDS.clone(), [deck.clone(), deck])
+        let cards: Vec<Card> = STOCK.iter().enumerate().map(|(n, own)| stock(n, own.slot)).collect();
+        let deck: Vec<usize> = (0..cards.len()).collect();
+        State::new(seed, Arc::new(cards), [deck.clone(), deck])
     }
 
     pub fn new(seed: u64, cards: Arc<Vec<Card>>, decks: [Vec<usize>; 2]) -> State {
         let side = |spent| Side {
             flame: FLAME,
-            supply: [2; 4],
+            supply: [2; SUITS.len()],
             hand: vec![],
             deck: vec![],
             spent,
@@ -132,7 +137,7 @@ impl State {
             }
         }
         // Going second is paid for (examples/balance.rs).
-        let (second, suit) = (1 - s.side, s.random(4));
+        let (second, suit) = (1 - s.side, s.random(SUITS.len()));
         s.sides[second].supply[suit] += 1;
         s.begin(&mut vec![]);
         s
@@ -218,7 +223,7 @@ impl State {
         match action {
             Action::Stock { suit } => {
                 let n = &mut self.sides[side].supply[suit as usize];
-                *n = (*n + STOCK).min(MOST);
+                *n = (*n + FILL).min(MOST);
                 ev.push(Event::Stock { side, suit });
             }
             Action::Play { hand, lane } => {
@@ -284,7 +289,7 @@ impl State {
             if self.sides[1 - side].lanes[lane].is_none() {
                 self.burn(1 - side, blow, ev);
             } else {
-                let over = self.hit(1 - side, lane, blow, ev);
+                let over = self.hit(1 - side, lane, blow, self.cards[card].suit, ev);
                 if beast.pierce && over > 0 {
                     self.burn(1 - side, over, ev);
                 }
@@ -309,10 +314,12 @@ impl State {
     }
 
     /// A beast hit; how much of the blow was more than it took to kill it.
-    fn hit(&mut self, side: usize, lane: usize, n: i32, ev: &mut Vec<Event>) -> i32 {
+    fn hit(&mut self, side: usize, lane: usize, n: i32, from: Suit, ev: &mut Vec<Event>) -> i32 {
         let s = &mut self.sides[side];
         let Some(beast) = &mut s.lanes[lane] else { return 0 };
-        let n = n - self.cards[beast.card].beast.map_or(0, |b| b.armor);
+        let card = &self.cards[beast.card];
+        let opposed = if n > 0 && from.opposite() == card.suit { OPPOSED } else { 0 };
+        let n = n + opposed - card.beast.map_or(0, |b| b.armor);
         if n <= 0 {
             return 0;
         }
@@ -371,7 +378,7 @@ impl State {
                 ev.push(Event::Fire { side, card, lane, on });
             }
             for rule in cards[card].rules.iter().filter(|r| r.on == on) {
-                self.run(side, rule.act, lane, ev);
+                self.run(side, rule.act, cards[card].suit, lane, ev);
             }
         }
     }
@@ -399,23 +406,23 @@ impl State {
         places.into_iter().filter(|&(s, l)| self.sides[s].lanes[l].is_some()).collect()
     }
 
-    fn run(&mut self, side: usize, act: Act, lane: Option<usize>, ev: &mut Vec<Event>) {
+    fn run(&mut self, side: usize, act: Act, suit: Suit, lane: Option<usize>, ev: &mut Vec<Event>) {
         let foe = 1 - side;
         match act {
             Act::Hit { to, by } => {
-                let n = self.amount(side, by);
+                let n = self.amount(side, by).max(0);
                 match to {
                     Target::MyLamp => self.burn(side, n, ev),
                     Target::FoeLamp => self.burn(foe, n, ev),
                     _ => {
                         for (s, l) in self.beasts(side, to, lane) {
-                            self.hit(s, l, n, ev);
+                            self.hit(s, l, n, suit, ev);
                         }
                     }
                 }
             }
             Act::Heal { to, by } => {
-                let n = self.amount(side, by);
+                let n = self.amount(side, by).max(0);
                 match to {
                     Target::MyLamp => self.burn(side, -n, ev),
                     Target::FoeLamp => self.burn(foe, -n, ev),

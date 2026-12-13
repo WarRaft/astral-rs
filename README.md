@@ -1,6 +1,6 @@
 # Два маяка
 
-A browser duel of elements, lanes, creatures and signals: two lighthouse
+A browser duel of six elements, lanes, creatures and signals: two lighthouse
 keepers over one strait. An original game (its rules, cards and pictures
 its own), made to be a page of the site (`../website-rs`); tried here
 first.
@@ -9,13 +9,16 @@ first.
   another). Against the machine, or two by a link (a second tab is a
   second player).
 - **Test:** `cargo test`. **Balance:** `cargo run --release --example balance`
-  (the bot against itself: the first's wins, each card's).
+  (the bot against itself: the first's wins, each card's and each slot's;
+  then with cards in slots by chance).
 
 ## Code
 
-- `cards.json`: the game's own cards. A new one goes at the end (decks
-  name them by place): make it in the editor, take its JSON.
-- `src/cards.rs`: what a card is: numbers and rules (below), `Card::check`.
+- `cards.json`: the game's own cards and their usual slots. A new one goes
+  at the end (decks name them by place): make it in the editor, take its
+  JSON, add `slot`.
+- `src/cards.rs`: what a card is: numbers and rules (below); `Plan::at` a slot,
+  `Plan::check`.
 - `src/game.rs`: the rules: state + action → events. Deterministic by seed.
 - `src/bot.rs`: the machine: one move ahead, sees what a player sees.
 - `src/rooms.rs`: duels going on and the JSON API, without the HTTP.
@@ -30,8 +33,18 @@ first.
 
 ## Rules of a card
 
-`{"on": trigger, "do": act, "to": target, "by": {"n": 2, "of": "tide", "per": 3}}`:
-2, and 1 more for each 3 of the owner's Tide.
+A card is made without a price (a plan). Its element has 12 slots in the
+deck, one card in each; the slot is the price, and the card's numbers are
+`{"n": 2, "cost": 1}`: 2 and half the price (`cost` counts halves), so the
+same card is cheap and weak in one slot, dear and strong in another.
+
+The elements are three pairs of opposites. Aristotle's: fire (hot, dry)
+and water (cold, wet); air (hot, wet) and earth (cold, dry). The
+alchemists': the sun and the moon. A blow or a
+signal is 2 stronger against the opposite element's beast.
+
+`{"on": trigger, "do": act, "to": target, "by": {"n": 2, "cost": 2, "of": "water", "per": 3}}`:
+2 and the price, and 1 more for each 3 of the owner's Water.
 
 - Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
   has only `play`.

@@ -10,7 +10,7 @@ fn two_take_turns_and_a_third_is_kept_out() {
     let (_, made) = ask(&rooms, "POST", "/api/duel", None, "{}");
     let path = format!("/api/duel/{}", made["id"].as_str().unwrap());
     let a = made["token"].as_str().unwrap();
-    let go = r#"{"do":"stock","suit":"iron"}"#;
+    let go = r#"{"do":"stock","suit":"earth"}"#;
 
     let (_, v) = ask(&rooms, "GET", &path, Some(a), "");
     assert_eq!((v["waiting"].as_bool(), v["moves"].as_array().unwrap().len()), (Some(true), 0));
@@ -41,24 +41,37 @@ fn the_machine_answers_at_once() {
         let token = made["token"].as_str();
         assert_eq!(ask(&rooms, "GET", &path, token, "").1["side"], 0);
         assert_eq!(ask(&rooms, "POST", &format!("{path}/join"), None, "").0, 409);
-        let (_, v) = ask(&rooms, "POST", &format!("{path}/move"), token, r#"{"do":"stock","suit":"fog"}"#);
+        let (_, v) = ask(&rooms, "POST", &format!("{path}/move"), token, r#"{"do":"stock","suit":"air"}"#);
         assert_eq!(v["side"], 0);
     }
 }
 
 #[test]
-fn own_cards_are_played_bad_ones_refused() {
+fn decks_are_checked_and_cards_grow_with_their_slots() {
     let rooms = Rooms::default();
-    let own = r#"{"name":"Имба","suit":"iron","cost":0,"beast":{"attack":99,"health":99,"swift":true},"rules":[{"on":"death","do":"hit","to":"foe_lamp","by":{"n":9}}]}"#;
-    let deck = |card: &str, n: usize| format!(r#"{{"bot":true,"deck":[{}]}}"#, vec![card; n].join(","));
-    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck(own, 9)).0, 400);
-    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck("999", 10)).0, 400);
-    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck(&own.replace("\"health\":99", "\"health\":0"), 10)).0, 400);
-    let (status, made) = ask(&rooms, "POST", "/api/duel", None, &deck(own, 10));
+    let plan = |name: &str| json!({"name": name, "suit": "earth", "beast": {"attack": {"n": 1, "cost": 2}, "health": {"n": 5}},
+        "rules": [{"on": "death", "do": "hit", "to": "foe_lamp", "by": {"n": 0, "cost": 1}}]});
+    let good: Vec<Value> = (0..10).map(|i| json!({"slot": i + 1, "card": plan(&format!("{}", i / 3))})).collect();
+    let open = |deck: &[Value]| ask(&rooms, "POST", "/api/duel", None, &json!({"bot": true, "deck": deck}).to_string());
+    let with = |i: usize, entry: Value| {
+        let mut deck = good.clone();
+        deck[i] = entry;
+        open(&deck).0
+    };
+    assert_eq!(open(&good[1..]).0, 400);
+    assert_eq!(with(0, json!({"slot": 2, "card": plan("a")})), 400);
+    assert_eq!(with(0, json!({"slot": 13, "card": plan("a")})), 400);
+    assert_eq!(with(0, json!({"slot": 1, "card": 999})), 400);
+    assert_eq!(with(0, json!({"slot": 1, "card": plan("")})), 400);
+    assert_eq!(with(9, json!({"slot": 10, "card": plan("0")})), 400); // a fourth
+    // The same slot of another element is another slot.
+    assert_eq!(with(0, json!({"slot": 2, "card": 0})), 200);
+
+    let (status, made) = open(&good);
     assert_eq!(status, 200);
-    let path = format!("/api/duel/{}", made["id"].as_str().unwrap());
-    let (_, v) = ask(&rooms, "GET", &path, made["token"].as_str(), "");
-    // Kept once, whoever has it and however many.
-    assert_eq!(v["cards"].as_array().unwrap().len(), STOCK.len() + 1);
-    assert_eq!(v["hand"][0], STOCK.len());
+    let (_, v) = ask(&rooms, "GET", &format!("/api/duel/{}", made["id"].as_str().unwrap()), made["token"].as_str(), "");
+    // Both play the same deck: each card once.
+    assert_eq!(v["cards"].as_array().unwrap().len(), 10);
+    let eighth = &v["cards"][7];
+    assert_eq!((eighth["cost"].as_i64(), eighth["beast"]["attack"].as_i64(), eighth["rules"][0]["by"]["n"].as_i64()), (Some(8), Some(9), Some(4)));
 }

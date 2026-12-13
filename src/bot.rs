@@ -72,7 +72,7 @@ fn promise(s: &State, side: usize, rule: &Rule) -> f64 {
     often * match rule.act {
         Act::Hit { to, by } => much(by) * reach(to),
         Act::Heal { to, by } | Act::Might { to, by } => -much(by) * reach(to),
-        Act::Supply { foe, suit, by } => much(by) * if foe { -0.6 } else { 0.6 } * if suit.is_none() { 2.0 } else { 1.0 },
+        Act::Supply { foe, suit, by } => much(by) * if foe { -0.6 } else { 0.6 } * if suit.is_none() { 3.0 } else { 1.0 },
         Act::Draw { by } => much(by),
         Act::Beam => 0.5,
     }

@@ -2,10 +2,12 @@
 // card's own figure over it. By the card's number (src/cards.rs).
 
 const sky = {
-    light: ['#5b2b14', '#e39a2d', '#ffe9a8'],
-    tide: ['#06283d', '#12708a', '#a5f0e4'],
-    iron: ['#1d1a20', '#7a3d2a', '#f0a070'],
-    fog: ['#1b1533', '#5c4a86', '#d9c8f5'],
+    fire: ['#5b1f10', '#e0762d', '#ffdf9a'],
+    water: ['#06283d', '#12708a', '#a5f0e4'],
+    earth: ['#1c1a14', '#6b5330', '#d9c07a'],
+    sun: ['#6b3d08', '#e8b32a', '#fff6c8'],
+    moon: ['#0c1226', '#4a5c86', '#e6eefb'],
+    air: ['#1b1533', '#5c4a86', '#d9c8f5'],
 }
 
 const eye = (x, y, r = 3, c = '#fff3b0') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x + r * .2}" cy="${y}" r="${r * .45}" fill="#120c14"/>`
@@ -17,7 +19,7 @@ const rays = (x, y, n, a, b, c, w = 3) => Array.from({length: n}, (_, i) => {
 const waves = (y, c) => `<path d="M0 ${y}q15 -9 30 0t30 0t30 0t30 0V120H0z" fill="${c}"/>`
 
 const figures = [
-    // Light
+    // Fire
     () => rays(60, 60, 14, 12, 46, '#fff2bd') + '<path d="M60 26l8 25 26 9-26 9-8 25-8-25-26-9 26-9z" fill="#fffbe6"/>',
     () => twice('<path d="M58 56C40 18 10 22 12 46c1 16 24 22 46 16z" fill="#f4c25a"/><path d="M58 64C36 64 22 78 30 92c8 10 24-6 29-22z" fill="#c9772a"/><circle cx="32" cy="44" r="8" fill="#5b2b14"/><circle cx="32" cy="44" r="4" fill="#fff2bd"/><path d="M58 44Q50 26 40 22" stroke="#3a1c10" stroke-width="2.5" fill="none"/>')
         + '<ellipse cx="60" cy="63" rx="7" ry="22" fill="#3a1c10"/><path d="M53 84h14l3 18H50z" fill="#fff2bd"/>' + eye(57, 49, 2.5) + eye(64, 49, 2.5),
@@ -26,7 +28,7 @@ const figures = [
         + '<path d="M60 40L78 54 72 82 60 96 48 82 42 54z" fill="#d6f3f2"/><path d="M60 40L78 54 60 66z" fill="#8cc6d4"/><path d="M60 66L72 82 60 96z" fill="#6ba9bd"/><path d="M42 54L60 66 48 82z" fill="#fff"/><path d="M34 120q6-26 26-24 20-2 26 24z" fill="#8cc6d4"/><path d="M54 88h12l-6 8z" fill="#3a1c10"/>' + eye(50, 63, 3) + eye(70, 63, 3),
     () => '<circle cx="60" cy="60" r="46" fill="#fff6cf" opacity=".4"/><circle cx="60" cy="60" r="30" fill="#fffbe6" opacity=".7"/>' + rays(60, 60, 28, 22, 72, '#fffbe6', 5) + '<circle cx="60" cy="60" r="18" fill="#fff"/>',
     () => rays(58, 60, 20, 40, 60, '#ffe9a8') + '<path d="M8 66C12 36 52 24 82 42c12 8 16 14 18 20 2-12 4-20 14-24 4 12 0 22-6 28 4 4 6 8 6 14-8 0-12-4-16-8C84 94 26 100 8 66z" fill="#e8892b"/><path d="M8 66c18 10 50 14 90 6C80 94 26 100 8 66z" fill="#ffe9a8"/><path d="M22 78q20 8 46 4M30 86q16 4 30 1" stroke="#c9772a" stroke-width="2" fill="none"/><path d="M50 78l8 20 12-20z" fill="#b85d1c"/>' + eye(28, 60, 4),
-    // Tide
+    // Water
     () => '<path d="M20 112Q50 60 104 18" stroke="#0a3a34" stroke-width="6" fill="none"/><path d="M50 72Q20 70 14 44q32 0 36 28zM68 50q30 12 42-8-22-18-42 8z" fill="#2f9c7a"/><path d="M62 62c16 20 14 36 0 36s-16-16 0-36z" fill="#d4fff6"/><circle cx="57" cy="84" r="4" fill="#fff"/>',
     () => twice('<path d="M36 70Q16 62 18 42" stroke="#b8452f" stroke-width="7" fill="none"/><path d="M18 46C2 36 8 16 22 16l-4 12 12-6c4 12-2 22-12 24z" fill="#e2664a"/><path d="M34 82L14 92M36 88L20 106" stroke="#b8452f" stroke-width="6" stroke-linecap="round"/><path d="M50 60V44" stroke="#b8452f" stroke-width="4"/>')
         + '<path d="M24 76q0-24 36-24t36 24q-8 24-36 24T24 76z" fill="#e2664a"/><path d="M60 64v22M49 75h22" stroke="#d4fff6" stroke-width="6" stroke-linecap="round"/>' + eye(50, 43, 5) + eye(70, 43, 5),
@@ -36,7 +38,7 @@ const figures = [
     () => '<circle cx="84" cy="28" r="15" fill="#d4fff6"/><path d="M0 70q60-18 120 6v44H0z" fill="#c9a874"/><path d="M0 70q50 4 66 20t54 12v18H0z" fill="#a78350"/><path d="M0 66q70-14 120 8" stroke="#a5f0e4" stroke-width="5" fill="none"/><path d="M30 96l7-12 7 12 13 1-10 9 4 12-14-7-12 7 3-12-10-9z" fill="#e2664a"/>',
     () => Array.from({length: 7}, (_, i) => `<path d="M${30 + i * 10} 62q${i % 2 ? 14 : -14} 18 0 32t${i % 2 ? -6 : 6} 26" stroke="${i % 2 ? '#a5f0e4' : '#e58fc0'}" stroke-width="4" fill="none" opacity=".9"/>`).join('')
         + '<path d="M16 64C16 24 38 10 60 10s44 14 44 54q-11 10-22 0-11 10-22 0-11 10-22 0-11 10-22 0z" fill="#c45a9c"/><path d="M28 50C30 28 44 20 60 20" stroke="#ffd9f0" stroke-width="5" stroke-linecap="round" fill="none"/><path d="M40 12l6-10 8 7 6-9 6 9 8-7 6 10z" fill="#ffe9a8"/>' + eye(48, 48, 4) + eye(72, 48, 4),
-    // Iron
+    // Earth
     () => rays(62, 76, 26, 24, 52, '#c8ccd4', 5) + '<rect y="92" width="120" height="28" fill="#2a2023"/><path d="M14 88q12-30 46-32 38 0 44 36H26z" fill="#6c7280"/><path d="M14 88q12-24 30-22l4 26H24z" fill="#b98a68"/><circle cx="14" cy="87" r="4" fill="#120c14"/>' + eye(32, 78, 3),
     () => twice('<path d="M48 42C20 22 4 50 18 70c10 12 26 2 20-10-4-6-12-2-9 3" stroke="#f2b35e" stroke-width="10" fill="none" stroke-linecap="round"/>')
         + '<path d="M42 40h36l-4 44-14 18-14-18z" fill="#b3602f"/><path d="M42 40h36l-6 20H48z" fill="#e08b48"/><path d="M54 92h12M60 60v24" stroke="#4a2212" stroke-width="3"/>' + eye(50, 66, 3) + eye(70, 66, 3),
@@ -45,7 +47,7 @@ const figures = [
         + '<path d="M42 48q0-22 18-22t18 22z" fill="#4c5260"/><path d="M60 48v62" stroke="#2a2023" stroke-width="3"/>' + eye(52, 39, 3, '#ff9a5a') + eye(68, 39, 3, '#ff9a5a'),
     () => '<path d="M50 120V92M66 120V90" stroke="#c8ccd4" stroke-width="3"/><path d="M28 96C26 66 58 56 92 78 78 100 44 106 28 96z" fill="#8f97a6"/><path d="M50 82l58 6-40 14z" fill="#4c5260"/><path d="M36 84C10 60 60 54 44 28" stroke="#c8ccd4" stroke-width="9" fill="none"/><circle cx="44" cy="26" r="10" fill="#c8ccd4"/><path d="M50 20L114 30 98 34 102 44 50 32z" fill="#f0a070"/><path d="M36 18l-12-8 18 4z" fill="#e2664a"/>' + eye(46, 24, 3),
     () => '<rect y="100" width="120" height="20" fill="#2a2023"/><path d="M22 92h18v18H22zM74 92h18v18H74z" fill="#5f6b52"/><path d="M92 82q22-14 24 4 0 14-24 12z" fill="#7d8a68"/><path d="M10 94C12 58 34 48 56 48s42 14 44 46z" fill="#4c5260"/><path d="M14 80h82M34 54v40M56 48v46M78 54v40" stroke="#2a2023" stroke-width="3"/><path d="M36 50V22h8v7h7v-7h10v7h7v-7h8v28z" fill="#8f97a6"/><path d="M51 50V40q5-6 10 0v10z" fill="#ffcf7a"/>' + eye(106, 85, 3),
-    // Fog
+    // Air
     () => '<path d="M26 120q0-34 34-34t34 34z" fill="#2a2148"/><path d="M60 14c24 26 26 40 18 54-6 12-30 12-36 0-8-16 10-22 18-54z" fill="#8f6fe0"/><path d="M60 38c12 16 12 22 8 30-4 6-12 6-16 0-4-10 4-14 8-30z" fill="#e9dcff"/>' + eye(52, 98, 3, '#d9c8f5') + eye(68, 98, 3, '#d9c8f5'),
     () => '<path d="M76 92C112 92 116 48 96 34c6 24-10 34-26 38z" fill="#c9b8ee"/><path d="M20 118C22 84 44 70 66 72c20 6 24 30 20 46z" fill="#8d78bd"/><path d="M22 54L20 22 40 38h14L72 22 70 54 46 82z" fill="#b29fdd"/><path d="M22 54l24 8 24-8-24 28z" fill="#f3ecff"/><circle cx="46" cy="80" r="4" fill="#1b1533"/>' + eye(36, 53, 3.4) + eye(56, 53, 3.4),
     () => '<path d="M18 52h84v50H18z" fill="#4a3454"/><path d="M18 52q42-40 84 0z" fill="#6a4c74"/><path d="M18 68h84M36 40v62M84 40v62" stroke="#c9a25e" stroke-width="5"/><circle cx="60" cy="70" r="9" fill="#c9a25e"/><path d="M60 67v8" stroke="#1b1533" stroke-width="4"/><path d="M0 104q30-14 60 0t60 0v16H0z" fill="#d9c8f5" opacity=".7"/>',

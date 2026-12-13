@@ -2,28 +2,39 @@ use super::*;
 use crate::bot;
 use crate::cards::{Beast, Rule};
 
-fn id(name: &str) -> usize {
-    CARDS.iter().position(|c| c.name == name).unwrap()
+/// The deck's cards as they were made here: numbers of the test's own.
+fn card(name: &str, beast: Option<Beast>, rules: Vec<Rule>) -> Card {
+    Card { name: name.into(), suit: Suit::Earth, cost: 4, beast, rules, art: None }
+}
+
+fn id(s: &State, name: &str) -> usize {
+    s.cards.iter().position(|c| c.name == name).unwrap()
 }
 
 /// Side 0 to move, the beam out of the way in lane 3, plenty of supplies.
 fn still(hand: &[&str]) -> State {
     let mut s = State::stock(1);
+    s.cards = Arc::new(vec![
+        card("walrus", Some(body(3, 12)), vec![]),
+        card("fox", Some(Beast { swift: true, ..body(3, 3) }), vec![]),
+        card("ram", Some(Beast { pierce: true, ..body(4, 4) }), vec![]),
+        card("bug", Some(Beast { armor: 1, ..body(3, 9) }), vec![]),
+        card("spark", None, vec![rule(Trigger::Play, Act::Hit { to: Target::Across, by: n(4) })]),
+        card("dew", None, vec![rule(Trigger::Play, Act::Heal { to: Target::MyLamp, by: n(4) })]),
+        card("lie", None, vec![rule(Trigger::Play, Act::Hit { to: Target::FoeLamp, by: n(3) })]),
+    ]);
+    for side in &mut s.sides {
+        (side.deck, side.spent, side.hand) = (vec![], vec![], vec![]);
+    }
     s.side = 0;
     s.turn = 1;
     s.beam = 3;
-    s.sides[0].supply = [9; 4];
-    s.sides[0].hand = hand.iter().map(|n| id(n)).collect();
+    s.sides[0].supply = [9; 6];
+    s.sides[0].hand = hand.iter().map(|n| id(&s, n)).collect();
     s
 }
 
-fn float(name: &str) -> Option<Afloat> {
-    let card = id(name);
-    let beast = CARDS[card].beast.unwrap();
-    Some(Afloat { card, attack: beast.attack, health: beast.health, fresh: false })
-}
-
-const PASS: Action = Action::Stock { suit: Suit::Light };
+const PASS: Action = Action::Stock { suit: Suit::Fire };
 
 fn play(lane: usize) -> Action {
     Action::Play { hand: 0, lane: Some(lane) }
@@ -31,16 +42,16 @@ fn play(lane: usize) -> Action {
 
 #[test]
 fn a_new_beast_waits_a_swift_one_fights() {
-    let mut s = still(&["Старый морж"]);
+    let mut s = still(&["walrus"]);
     s.act(play(0)).unwrap();
     assert_eq!(s.sides[1].flame, FLAME);
-    assert_eq!(s.sides[0].supply[Suit::Tide as usize], 5);
+    assert_eq!(s.sides[0].supply[Suit::Earth as usize], 5);
     s.act(PASS).unwrap();
     s.beam = 3;
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].flame, FLAME - 3);
 
-    let mut s = still(&["Туманный лис"]);
+    let mut s = still(&["fox"]);
     s.act(play(0)).unwrap();
     assert_eq!(s.sides[1].flame, FLAME - 3);
 }
@@ -49,24 +60,45 @@ fn a_new_beast_waits_a_swift_one_fights() {
 fn the_beam_armor_and_pierce() {
     let mut s = still(&[]);
     s.beam = 0;
-    s.sides[0].lanes[0] = float("Медный баран");
-    s.sides[1].lanes[0] = float("Клёпаный жук");
+    let (ram, bug, fox) = (id(&s, "ram"), id(&s, "bug"), id(&s, "fox"));
+    put(&mut s, 0, 0, ram);
+    put(&mut s, 1, 0, bug);
     // 4 + 2 by the beam − 1 armour = 5 of 9.
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, 4);
     assert_eq!(s.sides[1].flame, FLAME);
 
     let mut s = still(&[]);
-    s.sides[0].lanes[1] = float("Медный баран");
-    s.sides[1].lanes[1] = float("Туманный лис");
+    put(&mut s, 0, 1, ram);
+    put(&mut s, 1, 1, fox);
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].flame, FLAME - 1);
 }
 
 #[test]
+fn the_opposite_element_is_hit_harder() {
+    for (suit, left) in [(Suit::Earth, 9), (Suit::Fire, 9), (Suit::Air, 7)] {
+        let mut s = still(&["spark"]);
+        let mut cards = (*s.cards).clone();
+        cards[0].suit = suit;
+        s.cards = Arc::new(cards);
+        put(&mut s, 0, 0, 2);
+        put(&mut s, 1, 0, 0);
+        s.sides[0].lanes[0].as_mut().unwrap().attack = 3;
+        s.act(PASS).unwrap();
+        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left, "a blow on {suit:?}");
+        s.act(PASS).unwrap();
+        s.sides[0].lanes[0] = None;
+        s.act(play(0)).unwrap();
+        let spark = if suit == Suit::Air { 6 } else { 4 };
+        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left - spark, "a signal on {suit:?}");
+    }
+}
+
+#[test]
 fn what_is_not_allowed_changes_nothing() {
-    let mut s = still(&["Искра", "Старый морж", "Утренняя роса"]);
-    s.sides[0].lanes[2] = float("Краб-знахарь");
+    let mut s = still(&["spark", "walrus", "dew"]);
+    put(&mut s, 0, 2, 0);
     for bad in [
         play(0),                                     // no beast to hit
         Action::Play { hand: 1, lane: Some(2) },     // taken
@@ -77,14 +109,14 @@ fn what_is_not_allowed_changes_nothing() {
     ] {
         assert!(s.act(bad).is_none(), "{bad:?}");
     }
-    s.sides[0].supply = [0; 4];
+    s.sides[0].supply = [0; 6];
     assert!(s.act(Action::Play { hand: 2, lane: None }).is_none());
     assert_eq!((s.side, s.turn, s.sides[0].hand.len()), (0, 1, 3));
 }
 
 #[test]
 fn a_lamp_out_ends_it() {
-    let mut s = still(&["Ложный огонь"]);
+    let mut s = still(&["lie"]);
     s.sides[1].flame = 3;
     let ev = s.act(Action::Play { hand: 0, lane: None }).unwrap();
     assert_eq!(ev.last(), Some(&Event::Over { winner: 0 }));
@@ -104,7 +136,7 @@ fn duels_end_and_cards_are_kept() {
                 let mut all = [side.hand.clone(), side.deck.clone(), side.spent.clone()].concat();
                 all.extend(side.lanes.iter().flatten().map(|a| a.card));
                 all.sort();
-                assert_eq!(all, (0..CARDS.len()).collect::<Vec<_>>(), "seed {seed}");
+                assert_eq!(all, (0..s.cards.len()).collect::<Vec<_>>(), "seed {seed}");
             }
         }
     }
@@ -115,19 +147,16 @@ fn rule(on: Trigger, act: Act) -> Rule {
 }
 
 fn n(n: i32) -> Amount {
-    Amount { n, of: None, per: 1 }
+    Amount { n, cost: 0, of: None, per: 1 }
 }
 
 /// `still`, with these cards (and no others) and the first in hand.
 fn own(cards: Vec<(Beast, Vec<Rule>)>) -> State {
     let cards: Vec<Card> = cards
         .into_iter()
-        .map(|(beast, rules)| Card { name: "x".into(), suit: Suit::Iron, cost: 0, beast: Some(beast), rules })
+        .map(|(beast, rules)| Card { cost: 0, ..card("x", Some(beast), rules) })
         .collect();
     let mut s = still(&[]);
-    for side in &mut s.sides {
-        (side.deck, side.spent, side.hand) = (vec![], vec![], vec![]);
-    }
     s.cards = Arc::new(cards);
     s
 }
@@ -146,26 +175,26 @@ fn triggers_go_off() {
     let mut s = own(vec![
         (body(3, 9), vec![rule(Trigger::Kill, Act::Might { to: Target::Own, by: n(2) }), rule(Trigger::Strike, Act::Heal { to: Target::MyLamp, by: n(1) })]),
         (body(1, 3), vec![rule(Trigger::Death, Act::Hit { to: Target::Foes, by: n(4) })]),
-        (body(1, 9), vec![rule(Trigger::Hurt, Act::Supply { foe: false, suit: Some(Suit::Fog), by: n(3) })]),
+        (body(1, 9), vec![rule(Trigger::Hurt, Act::Supply { foe: false, suit: Some(Suit::Air), by: n(3) })]),
     ]);
     s.sides[0].flame = 10;
     put(&mut s, 0, 0, 0);
     put(&mut s, 1, 0, 1);
     put(&mut s, 0, 1, 0);
     put(&mut s, 1, 1, 2);
-    let fog = s.sides[1].supply[Suit::Fog as usize];
+    let fog = s.sides[1].supply[Suit::Air as usize];
     s.act(PASS).unwrap();
     let first = s.sides[0].lanes[0].as_ref().unwrap();
     assert_eq!((first.attack, first.health), (5, 5)); // killed: +2; the death's 4
     assert_eq!(s.sides[0].flame, 12); // two struck
-    assert_eq!(s.sides[1].supply[Suit::Fog as usize], fog + 3 + 1); // hurt once, and the turn's 1
+    assert_eq!(s.sides[1].supply[Suit::Air as usize], fog + 3 + 1); // hurt once, and the turn's 1
 }
 
 #[test]
 fn an_amount_grows_with_a_supply() {
-    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeLamp, by: Amount { n: 2, of: Some(Suit::Tide), per: 2 } })])]);
+    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeLamp, by: Amount { n: 2, cost: 0, of: Some(Suit::Water), per: 2 } })])]);
     s.sides[0].hand = vec![0];
-    s.sides[0].supply[Suit::Tide as usize] = 7;
+    s.sides[0].supply[Suit::Water as usize] = 7;
     s.act(play(0)).unwrap();
     assert_eq!(s.sides[1].flame, FLAME - 5);
 }

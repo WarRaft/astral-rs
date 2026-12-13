@@ -1,7 +1,7 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
-import {SUITS, SUIT, ON, face, words} from './duel-card.mjs'
+import {SUITS, SUIT, OPPOSITE, ON, face, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
 
 // «Два маяка»: the duel's page. The server has the rules: it says which
@@ -59,6 +59,8 @@ export async function duel(main) {
                 h('li', {}, t('За ход одно действие: сыграть карту или пополнить один запас на 2. Потом ваши существа атакуют.')),
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт маяк. Новое существо ждёт один ход.')),
                 h('li', {}, t('Существо в луче бьёт на 2 сильнее, чьё бы оно ни было. Луч сдвигается, когда сходили оба.')),
+                h('li', {}, t('Огонь против Воды, Воздух против Земли, Солнце против Луны: по противоположной стихии удар и заклинание сильнее на {n}.', {n: rules.opposed})),
+                h('li', {}, t('Цену карты задаёт её слот в колоде. Чем он дальше, тем карта дороже и сильнее.')),
                 h('li', {}, t('Цифры на существе: урон и здоровье. С {n}-го хода маяки начинают гаснуть сами.', {n: rules.late})))))
     }
 
@@ -74,7 +76,7 @@ export async function duel(main) {
 }
 
 function table(stage, rules, id, token, leave) {
-    let cards = rules.cards // the duel's: the players' own too
+    let cards = [] // the duel's, told with its first view
     const headers = {'X-Duel': token}
     let view = null // what's drawn
     let picked = null // a place in the hand
@@ -102,7 +104,8 @@ function table(stage, rules, id, token, leave) {
             h('b', {}, t(about.name)),
             h('p', {}, [t(SUIT[about.suit]), t('цена {n}', {n: about.cost}),
                 b ? t('урон {a}, здоровье {b}', {a: b.attack, b: b.health}) : t('заклинание')].join(' · ')),
-            ...words(about).map(line => h('p', {}, line)))
+            ...words(about).map(line => h('p', {}, line)),
+            h('p.duel-dim', {}, t('По стихии «{suit}» бьёт на {n} сильнее.', {suit: t(SUIT[OPPOSITE[about.suit]]), n: rules.opposed})))
     }
 
     function keeper(i) {
@@ -149,7 +152,7 @@ function table(stage, rules, id, token, leave) {
             const move = aims.find(m => m.lane === lane)
             const berth = i => {
                 const a = view.sides[i].lanes[lane]
-                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(a.card, cards[a.card], a))
+                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a))
             }
             return h(`button.duel-lane${view.beam === lane ? '.beam' : ''}${move ? '.aim' : ''}`,
                 {type: 'button', 'aria-disabled': `${!move}`, tabindex: move ? 0 : -1, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
@@ -157,7 +160,7 @@ function table(stage, rules, id, token, leave) {
         })
         const hand = view.hand.map((n, i) => {
             const can = !busy && plays(i).length > 0
-            const card = face(n, cards[n])
+            const card = face(cards[n])
             return h(`button.duel-held${picked === i ? '.picked' : ''}`, {
                 type: 'button', 'aria-disabled': `${!can}`,
                 onclick: () => {
@@ -208,7 +211,7 @@ function table(stage, rules, id, token, leave) {
                 await sleep(500)
             } else {
                 draw()
-                el.querySelector('.duel-sea').append(h('div.duel-cast', {}, face(e.card, cards[e.card])))
+                el.querySelector('.duel-sea').append(h('div.duel-cast', {}, face(cards[e.card])))
                 await sleep(1100)
                 el.querySelector('.duel-cast')?.remove()
             }
