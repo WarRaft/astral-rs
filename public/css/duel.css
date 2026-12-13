@@ -1,0 +1,104 @@
+/* «Два маяка»: everything under .duel, in its own colours (the site's
+   theme doesn't reach the strait). */
+.duel {
+    --light: #f2b544;
+    --tide: #3fc0bd;
+    --iron: #e08560;
+    --fog: #ae97e8;
+    --ink: #0b1420;
+    --sea: #12293a;
+    --foam: #dbe9ec;
+    --dim: #93abb6;
+    padding: 12px;
+    border-radius: 10px;
+    color: var(--foam);
+    background: var(--ink);
+    font: 16px/1.4 system-ui, sans-serif;
+}
+
+.duel * { box-sizing: border-box }
+.duel .light { --suit: var(--light) }
+.duel .tide { --suit: var(--tide) }
+.duel .iron { --suit: var(--iron) }
+.duel .fog { --suit: var(--fog) }
+
+.duel button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer }
+.duel button:disabled { cursor: default }
+.duel button:focus-visible { outline: 2px solid var(--light); outline-offset: 2px }
+
+.duel-intro { max-width: 600px; margin: 0 auto; padding: 48px 12px }
+.duel-intro h1 { margin: 0 0 12px; font: 600 44px/1.1 Georgia, 'Times New Roman', serif; color: var(--light) }
+.duel-intro p { font-size: 18px }
+.duel-intro ul { padding-left: 18px; color: var(--dim) }
+.duel-intro li { margin: 8px 0 }
+.duel-intro input { width: 100%; padding: 10px; font: inherit; color: inherit; background: var(--sea); border: 1px solid var(--dim); border-radius: 6px }
+.duel-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 24px 0 }
+.duel .duel-intro button, .duel .duel-hint button { padding: 8px 16px; border: 1px solid var(--dim); border-radius: 6px }
+.duel .duel-intro button.main { color: var(--ink); background: var(--light); border-color: var(--light); font-weight: 600 }
+
+.duel-keeper { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 8px 10px; border-left: 4px solid transparent }
+.duel-keeper.turn { border-color: var(--light) }
+.duel-who { min-width: 76px; font-weight: 600 }
+.duel-flame { position: relative; flex: 1 1 140px; height: 24px; overflow: hidden; border-radius: 4px; background: var(--sea); text-align: center }
+.duel-flame i { position: absolute; inset: 0 auto 0 0; background: #a5621a; transition: width .3s }
+.duel-flame b { position: relative }
+.duel-supplies { display: flex; flex-wrap: wrap; gap: 6px }
+.duel .duel-supply { padding: 4px 10px; border-radius: 4px; background: var(--sea); color: var(--suit); white-space: nowrap }
+.duel .duel-supply:not(:disabled):hover { color: var(--ink); background: var(--suit) }
+.duel-supply small { margin-left: 6px; opacity: .8 }
+.duel-count { color: var(--dim) }
+
+.duel-sea { position: relative; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 6px 0 }
+.duel .duel-lane { display: grid; gap: 10px; padding: 8px; border-radius: 6px; justify-items: center; background: var(--sea); transition: background .3s }
+.duel .duel-lane.beam { background: linear-gradient(#f2b54466, #f2b54433 50%, #f2b54466) }
+.duel-lane.aim { box-shadow: inset 0 0 0 2px var(--light) }
+.duel .duel-lane.aim:hover { background-color: #23506a }
+.duel-berth { position: relative; width: 100%; max-width: 132px; aspect-ratio: 5 / 6; border-radius: 6px; background: #0b142055 }
+
+.duel-card { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 2px solid var(--suit); border-radius: 6px; background: #101d2a; text-align: left }
+.duel-art { display: block; flex: 1 1 0; min-height: 0; width: 100% }
+.duel-name { padding: 3px 6px; font: 600 13px/1.15 Georgia, 'Times New Roman', serif }
+.duel-words { padding: 0 6px 6px; font-size: 12px; line-height: 1.25; color: #b9cbd2 }
+.duel-cost, .duel-stats { position: absolute; top: 4px; padding: 0 7px; border-radius: 4px; line-height: 22px; background: var(--ink) }
+.duel-cost { left: 4px; color: var(--suit) }
+.duel-stats { right: 4px }
+.duel-stats .hurt { color: #ff9c8a }
+.duel-card.fresh .duel-art { opacity: .55 }
+
+.duel-hint { display: flex; align-items: center; gap: 14px; padding: 6px 10px }
+.duel-hint span:first-child { flex: 1 }
+.duel-hint span + span { color: var(--dim); white-space: nowrap }
+
+.duel-hand { display: flex; gap: 8px; min-height: 226px; padding: 10px 2px; overflow-x: auto }
+.duel .duel-held { flex: 0 0 136px; height: 206px; border-radius: 6px; transition: transform .15s }
+.duel-held:disabled { opacity: .5 }
+.duel-held:not(:disabled):hover { transform: translateY(-4px) }
+.duel-held.picked { transform: translateY(-8px); box-shadow: 0 0 0 3px var(--light) }
+
+.duel-cast { position: absolute; z-index: 3; inset: 0; margin: auto; width: 160px; height: 230px; animation: duel-arrive .3s }
+.duel-pop { position: absolute; z-index: 4; left: 50%; top: 30%; padding: 0 8px; border-radius: 4px; font-weight: 700; font-size: 22px; color: #fff; background: #b3341f; animation: duel-pop .5s both; pointer-events: none }
+.duel-pop.good { background: #1f7a52 }
+.arrive { animation: duel-arrive .45s }
+.lunge-up { z-index: 2; animation: duel-up .3s }
+.lunge-down { z-index: 2; animation: duel-down .3s }
+.sink .duel-card { animation: duel-sink .5s both }
+
+@keyframes duel-arrive { from { opacity: 0; transform: scale(.8) } }
+@keyframes duel-up { 60% { transform: translateY(-22px) } }
+@keyframes duel-down { 60% { transform: translateY(22px) } }
+@keyframes duel-sink { to { opacity: 0; transform: translateY(16px) scale(.9) } }
+@keyframes duel-pop { from { opacity: 0; transform: translate(-50%, 8px) } 40%, to { opacity: 1; transform: translate(-50%, -8px) } }
+
+@media (max-width: 620px) {
+    .duel { padding: 6px }
+    .duel .duel-lane { padding: 3px }
+    .duel-sea { gap: 3px }
+    .duel-berth { aspect-ratio: 2 / 3 }
+    .duel-name { padding: 2px 3px; font-size: 11px; overflow-wrap: anywhere }
+    .duel-flame { flex-basis: 60% }
+    .duel .duel-supply { padding: 4px 6px; font-size: 14px }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .duel * { animation: none !important; transition: none !important }
+}

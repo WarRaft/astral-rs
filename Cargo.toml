@@ -1,0 +1,26 @@
+[package]
+name = "two-lighthouses"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# The library (rules, bot, rooms) is what the site takes: no HTTP in it.
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+getrandom = "0.4.3"
+
+# The local server only (src/main.rs): the site has its own.
+tokio = { version = "1.44.2", features = ["rt-multi-thread", "macros", "net"], optional = true }
+hyper = { version = "1.6.0", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1.11", features = ["tokio"], optional = true }
+http-body-util = { version = "0.1.5", optional = true }
+
+[features]
+default = ["server"]
+server = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:http-body-util"]
+
+[[bin]]
+name = "two-lighthouses"
+path = "src/main.rs"
+required-features = ["server"]
