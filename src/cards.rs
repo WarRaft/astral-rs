@@ -73,7 +73,10 @@ pub enum Trigger {
     Kill,
     /// It lost health and lives.
     Hurt,
+    /// It's a ghost now.
     Death,
+    /// Its ghost is gone.
+    Fade,
     /// Not a moment: holds all the while the beast is in play (`Act::lasts`).
     While,
 }
@@ -157,7 +160,9 @@ impl Amount {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Act {
+    /// A ghost hit is gone.
     Hit { to: Target, by: Amount },
+    /// A ghost healed above 0 is alive again.
     Heal { to: Target, by: Amount },
     /// Attack up (or down); `While`: only as long as the rule's beast is there.
     Might { to: Target, by: Amount },
@@ -166,6 +171,10 @@ pub enum Act {
     Draw { by: Amount },
     /// The moon turns to this (the chosen) lane.
     Moon,
+    /// The living of no more health than this die, unhurt: ghosts at 0.
+    Kill { to: Target, by: Amount },
+    /// Ghosts are gone; the living aren't touched.
+    Fade { to: Target },
     /// The next three are only `While`. Armor up (or down).
     Armor { to: Target, by: Amount },
     /// Every blow on its owner's sleep is so much weaker.
@@ -334,8 +343,8 @@ impl Act {
     fn by(&mut self) -> Option<&mut Amount> {
         match self {
             Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Might { by, .. } | Act::Supply { by, .. } | Act::Draw { by }
-            | Act::Armor { by, .. } | Act::Guard { by } | Act::Signal { by } => Some(by),
-            Act::Moon => None,
+            | Act::Kill { by, .. } | Act::Armor { by, .. } | Act::Guard { by } | Act::Signal { by } => Some(by),
+            Act::Moon | Act::Fade { .. } => None,
         }
     }
 }
@@ -403,6 +412,12 @@ impl Plan {
             if matches!(act, Act::Might { to, .. } | Act::Armor { to, .. } if to.sleep()) {
                 return Err("У сна нет ни урона, ни брони");
             }
+            if matches!(act, Act::Kill { to, .. } | Act::Fade { to } if to.sleep()) {
+                return Err("Умерщвление и забвение — только для существ");
+            }
+            if matches!(act, Act::Fade { to: Target::Strongest | Target::Weakest }) {
+                return Err("Самый здоровый и самый слабый — всегда живые, забвение им не грозит");
+            }
             if !act.lasts()[(rule.on == Trigger::While) as usize] {
                 return Err("«Пока на поле» бывают только сила, броня, защита сна и урон заклинаний");
             }
@@ -419,7 +434,7 @@ impl Card {
     pub fn aims(&self) -> [bool; 3] {
         let has = |f: &dyn Fn(Act) -> bool| self.rules.iter().any(|r| f(r.act));
         let to = |t: Target| {
-            has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } if to == t))
+            has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } | Act::Kill { to, .. } | Act::Fade { to } if to == t))
         };
         [to(Target::Across), to(Target::Own), has(&|a| a == Act::Moon)]
     }

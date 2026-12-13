@@ -68,8 +68,8 @@ export function formula({n, cost = 0}) {
     return n === 0 ? signed : cost < 0 ? `${n} − ${grown}` : `${grown} ${n < 0 ? '−' : '+'} ${Math.abs(n)}`
 }
 
-export const ON = {play: 'Влёт', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', while: 'Пока на поле'}
-export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', moon: 'Луна на эту линию',
+export const ON = {play: 'Влёт', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', fade: 'Забвение', while: 'Пока на поле'}
+export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', kill: 'Умерщвление', fade: 'Забвение', moon: 'Луна на эту линию',
     armor: 'Броня', guard: 'Защита сна', signal: 'Урон своих заклинаний',
 }
 /** What a "while in play" rule may do; the rest of these only it may. */
@@ -101,6 +101,8 @@ function act(r, own) {
     const name = t(DO[r.do])
     if (r.do === 'moon') return name
     if (r.do === 'draw') return `${name}: ${much(r.by, false, own)}`
+    if (r.do === 'kill') return `${name}: ${t(TO[r.to])}, ${t('если здоровья не больше {n}', {n: much(r.by, false, own)})}`
+    if (r.do === 'fade') return `${name}: ${t(TO[r.to])}, ${t('только призраки')}`
     if (r.do === 'guard' || r.do === 'signal') return `${name}: ${much(r.by, true, own)}`
     if (r.do === 'supply') return `${r.foe ? t('Чужой запас') : t('Свой запас')} (${r.color ? t(HUE[hue(r.color, own)]) : t('каждый')}): ${much(r.by, true, own)}`
     return `${name} ${much(r.by, r.do === 'might' || r.do === 'armor', own)}: ${t(TO[r.to])}`
@@ -135,14 +137,17 @@ export function face(card, afloat, supply, aura = {attack: 0, armor: 0}) {
     if (!afloat) el.append(h('b.duel-cost', {}, card.cost))
     if (b) {
         const now = {...afloat ?? b}
+        if (afloat?.health <= 0) aura = {attack: 0, armor: -Infinity}
         now.attack += aura.attack
         const armor = Math.max(0, b.armor + aura.armor)
         if (afloat && armor) el.append(shield(armor, t('Броня {n}', {n: armor})))
         const tone = (n, of) => n < of ? 'hurt' : n > of ? 'grown' : ''
-        el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply, card.color), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
+        if (afloat?.health <= 0) el.append(h('b.duel-stats', {title: t('Здоровье призрака')}, `${afloat.health}`.replace('-', '−')))
+        else el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply, card.color), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
     }
     el.append(h('div.duel-name', {}, title(card)))
     if (!afloat) el.append(h('div.duel-words', {}, ...said.map(line => h('div', {}, line))))
+    else if (afloat.health <= 0) el.classList.add('ghost')
     else if (afloat.fresh) el.classList.add('fresh')
     return el
 }

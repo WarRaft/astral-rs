@@ -61,6 +61,7 @@ export async function duel(main) {
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт по сну врага. Новое существо ждёт один ход.')),
                 h('li', {}, t('Существо в лунном свете бьёт на 2 сильнее, чьё бы оно ни было. Луна сдвигается, когда сходили оба.')),
                 h('li', {}, t('Гнев против страха, радость против печали, доверие против отвращения: по цвету-антагонисту удар и заклинание сильнее на {n}.', {n: rules.opposed})),
+                h('li', {}, t('Погибшее существо остаётся призраком с отрицательным здоровьем. Призрак не дерётся и не закрывает сон. Вылечите его выше нуля, и он оживёт. Любой урон по его месту или новое существо на нём отправят призрака в забвение.')),
                 h('li', {}, t('«Пока на поле» действует, пока существо живо. Одинаковые усиления складываются. Щит с цифрой — броня: каждый удар слабее на столько.')),
                 h('li', {}, t('Место в колоде решает, какой будет карта: цвет даёт ей чувство, номер — цену и силу. Одна и та же Сова бывает Скучной и Ужасной.')),
                 h('li', {}, t('Цифры на существе: урон и здоровье. С {n}-го хода сон тает сам.', {n: rules.late})))))
@@ -277,12 +278,17 @@ function table(stage, rules, id, token, leave) {
         } else if (e.ev === 'health') {
             const beast = side.lanes[e.lane]
             const n = e.health - beast.health
+            const back = beast.health <= 0 && e.health > 0
+            if (back) beast.fresh = !cards[beast.card].beast.swift
             beast.health = e.health
             draw()
             pop(at(e.side, e.lane), n)
-            if (e.health <= 0) at(e.side, e.lane).classList.add('sink')
+            if (back) at(e.side, e.lane).classList.add('arrive')
             await wait(480)
-            if (e.health <= 0) side.lanes[e.lane] = null
+        } else if (e.ev === 'fade') {
+            at(e.side, e.lane).classList.add('sink')
+            await wait(480)
+            side.lanes[e.lane] = null
             draw()
         } else if (e.ev === 'sleep') {
             const n = e.sleep - side.sleep

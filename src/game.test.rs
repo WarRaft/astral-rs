@@ -233,14 +233,14 @@ fn splash_strikes_all_beasts_the_sleep_only_through_an_empty_lane() {
     let mut open = s.clone();
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, 2);
-    assert!(s.sides[1].lanes[1].is_none() && s.sides[1].lanes[2].is_none());
+    assert!(s.living(1, 1).is_none() && s.living(1, 2).is_none());
     assert_eq!(s.sides[1].sleep, SLEEP);
     assert_eq!(s.sides[0].sleep, 11); // one strike, however many it killed
 
     open.sides[1].lanes[0] = None;
     open.act(PASS).unwrap();
     assert_eq!(open.sides[1].sleep, SLEEP - 3);
-    assert!(open.sides[1].lanes[1].is_none());
+    assert!(open.living(1, 1).is_none());
 }
 
 #[test]
@@ -320,7 +320,7 @@ fn auras_last_while_the_beast_does_and_add_up() {
     s.moon = 5;
     s.act(PASS).unwrap();
     assert_eq!(s.sides[0].lanes[1].as_ref().unwrap().health, 9 - 3);
-    assert!(s.sides[0].lanes[2].is_none());
+    assert!(s.living(0, 2).is_none());
     assert_eq!((s.attack(0, 1), s.auras[0].armor[1]), (3, 1));
 }
 
@@ -338,7 +338,7 @@ fn a_blow_on_many_is_one_blow() {
         put(&mut s, 1, 1 - shield, 1);
         s.glow(&mut vec![]);
         s.act(play(4)).unwrap();
-        assert!(s.sides[1].lanes[shield].is_none());
+        assert!(s.living(1, shield).is_none());
         assert_eq!(s.sides[1].lanes[1 - shield].as_ref().unwrap().health, 8);
         assert_eq!(s.auras, [Auras::default(); 2]);
     }
@@ -366,4 +366,75 @@ fn a_guard_for_the_sleep_and_louder_signals() {
     let before = s.sides[1].sleep;
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].sleep, before - 1);
+}
+
+/// Side 0's beast of 5 in lane 0 against one of 3, with rules for its end.
+fn slain(rules: Vec<Rule>) -> State {
+    let mut s = own(vec![(body(5, 9), vec![]), (body(1, 3), rules)]);
+    put(&mut s, 0, 0, 0);
+    put(&mut s, 1, 0, 1);
+    s.act(PASS).unwrap();
+    s
+}
+
+fn health(s: &State, side: usize, lane: usize) -> Option<i32> {
+    s.sides[side].lanes[lane].as_ref().map(|b| b.health)
+}
+
+#[test]
+fn the_dead_stay_ghosts_till_a_blow_goes_through() {
+    let fading = rule(Trigger::Fade, Act::Hit { to: Target::FoeSleep, by: n(2) });
+    let mut s = slain(vec![fading]);
+    assert_eq!((health(&s, 1, 0), s.sides[1].sleep), (Some(-2), SLEEP));
+    assert!(s.sides[1].spent.is_empty());
+    // It doesn't fight.
+    s.moon = 3;
+    s.act(PASS).unwrap();
+    assert_eq!(health(&s, 0, 0), Some(9));
+    s.moon = 3;
+    s.act(PASS).unwrap();
+    // The blow went on to the sleep.
+    assert_eq!((health(&s, 1, 0), s.sides[1].sleep, s.sides[0].sleep), (None, SLEEP - 5, SLEEP - 2));
+}
+
+#[test]
+fn a_beast_put_on_a_ghost_ends_it() {
+    let mut s = slain(vec![rule(Trigger::Fade, Act::Might { to: Target::Own, by: n(4) })]);
+    s.sides[1].hand = vec![0];
+    let ev = s.act(play(0)).unwrap();
+    assert!(matches!(ev[..2], [Event::Fade { side: 1, lane: 0 }, Event::Play { side: 1, .. }]));
+    // What the ghost left goes to the one in its place; the card is spent (and drawn since).
+    assert_eq!((health(&s, 1, 0), s.attack(1, 0)), (Some(9), 9));
+}
+
+#[test]
+fn healed_above_nothing_a_ghost_is_alive() {
+    for (heal, left) in [(1, -1), (2, 0), (3, 1), (9, 3)] {
+        let mut s = slain(vec![rule(Trigger::Death, Act::Heal { to: Target::Own, by: n(heal) })]);
+        assert_eq!(health(&s, 1, 0), Some(left));
+        assert_eq!(s.living(1, 0).is_some(), left > 0);
+        // As one just played: waits a turn.
+        s.moon = 3;
+        s.act(PASS).unwrap();
+        assert_eq!(health(&s, 0, 0), Some(9));
+    }
+}
+
+#[test]
+fn killed_unhurt_and_faded_at_once() {
+    let mut s = still(&[]);
+    let mut cards = (*s.cards).clone();
+    cards.push(card("kill", None, vec![rule(Trigger::Play, Act::Kill { to: Target::Across, by: n(9) })]));
+    cards.push(card("fade", None, vec![rule(Trigger::Play, Act::Fade { to: Target::Foes })]));
+    s.cards = Arc::new(cards);
+    let (bug, walrus) = (id(&s, "bug"), id(&s, "walrus"));
+    put(&mut s, 1, 0, bug); // 9, armor 1
+    put(&mut s, 1, 1, walrus); // 12
+    s.sides[0].hand = vec![id(&s, "kill"), id(&s, "fade")];
+    assert!(s.act(play(1)).is_none());
+    s.act(play(0)).unwrap();
+    assert_eq!((health(&s, 1, 0), health(&s, 1, 1)), (Some(0), Some(12)));
+    s.act(PASS).unwrap();
+    s.act(Action::Play { hand: 0, lane: None }).unwrap();
+    assert_eq!((health(&s, 1, 0), health(&s, 1, 1)), (None, Some(12)));
 }

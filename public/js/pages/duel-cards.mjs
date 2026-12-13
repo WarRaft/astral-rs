@@ -326,17 +326,20 @@ export function cardsPage(stage, rules, leave) {
                 ...(w.foe ? [] : grown('Число', w.than ??= {n: 3}))]
         }
 
+        /** Whom an act may be done to: only a hit and a heal reach the sleep, and the healthiest is never a ghost. */
+        const aims = act => Object.fromEntries(Object.entries(TO).filter(([k]) =>
+            (act === 'hit' || act === 'heal' || !k.endsWith('sleep')) && (act !== 'fade' || !k.endsWith('est'))))
+
         function rule(r, i) {
             const by = r.by
             const change = make => {
                 const fresh = {on: r.on, do: make, ...(r.if && {if: r.if})}
-                if (make !== 'moon') fresh.by = by ?? {n: 1}
-                const beasts = ['might', 'armor'].includes(make)
-                if (beasts || make === 'hit' || make === 'heal') fresh.to = r.to && !(beasts && r.to.endsWith('sleep')) ? r.to : make === 'hit' ? 'across' : 'own'
+                if (make !== 'moon' && make !== 'fade') fresh.by = by ?? {n: 1}
+                if (['hit', 'heal', 'might', 'armor', 'kill', 'fade'].includes(make)) fresh.to = r.to in aims(make) ? r.to : make === 'might' || make === 'armor' || make === 'heal' ? 'own' : 'across'
                 if (make === 'supply') Object.assign(fresh, {foe: false, color: null})
                 card.rules[i] = fresh
             }
-            const to = ['might', 'armor'].includes(r.do) ? Object.fromEntries(Object.entries(TO).filter(([k]) => !k.endsWith('sleep'))) : TO
+            const to = aims(r.do)
             return h('fieldset', {},
                 card.beast && field('Когда', select(ON, r.on, x => {
                     r.on = x

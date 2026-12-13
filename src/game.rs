@@ -6,6 +6,12 @@
 //! line, and the line is gone through first come, first served, so the
 //! order is always one; a chain longer than `CHAIN` is cut there.
 //!
+//! A beast that dies stays in its lane a ghost, with the health the blow
+//! left it, 0 or less: that's its death. It neither fights nor bars the
+//! way, and nothing of it holds. Healed above 0 it's alive again, new to
+//! the lane; a blow through its place, or another beast put there, and
+//! it's gone to oblivion (`Fade`), its card spent only then.
+//!
 //! A beast's `while` rules are no moment: what they give is `Auras`, summed
 //! (two alike give twice) and reckoned anew after each blow and each rule
 //! done, so a blow on many meets them all as they stood before it.
@@ -23,7 +29,7 @@ use std::sync::Arc;
 
 pub const LANES: usize = 6;
 /// Supplies the second to move has one more of.
-const SECOND: usize = 3;
+const SECOND: usize = 4;
 pub const SLEEP: i32 = 45;
 pub const HAND: usize = 7;
 pub const MOON: i32 = 2;
@@ -40,6 +46,7 @@ pub const CHAIN: u32 = 60;
 pub struct Afloat {
     pub card: usize,
     pub attack: i32,
+    /// 0 or less: a ghost.
     pub health: i32,
     /// Launched this turn: doesn't fight yet.
     pub fresh: bool,
@@ -53,6 +60,12 @@ pub struct Auras {
     pub armor: [i32; LANES],
     pub guard: i32,
     pub signal: i32,
+}
+
+impl Afloat {
+    pub fn alive(&self) -> bool {
+        self.health > 0
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -84,8 +97,10 @@ pub enum Event {
     Fire { side: usize, card: usize, lane: usize, on: Trigger },
     Supply { side: usize, supply: [i32; COLORS.len()] },
     Attack { side: usize, lane: usize, attack: i32 },
-    /// A beast's health now; 0 or less: dead.
+    /// A beast's health now; 0 or less: a ghost, above it again: alive.
     Health { side: usize, lane: usize, health: i32 },
+    /// A ghost gone.
+    Fade { side: usize, lane: usize },
     Sleep { side: usize, sleep: i32 },
     Moon { lane: usize },
     Auras { auras: [Auras; 2] },
@@ -199,6 +214,11 @@ impl State {
         }
     }
 
+    /// The beast there, if it's no ghost.
+    pub fn living(&self, side: usize, lane: usize) -> Option<&Afloat> {
+        self.sides[side].lanes[lane].as_ref().filter(|b| b.alive())
+    }
+
     fn fits(&self, card: &Card, lane: Option<usize>) -> bool {
         let [across, own, moon] = card.aims();
         let aimed = card.beast.is_some() || across || own || moon;
@@ -206,12 +226,24 @@ impl State {
         if !aimed || lane >= LANES {
             return false;
         }
-        let there = |side: usize| self.sides[side].lanes[lane].is_some();
         if card.beast.is_some() {
-            return !there(self.side);
+            return self.living(self.side, lane).is_none();
         }
         // Something of it has to land.
-        moon || across && there(1 - self.side) || own && there(self.side)
+        let at = |to: Target| match to {
+            Target::Across => self.sides[1 - self.side].lanes[lane].as_ref(),
+            Target::Own => self.sides[self.side].lanes[lane].as_ref(),
+            _ => None,
+        };
+        card.rules.iter().any(|r| match r.act {
+            Act::Moon => true,
+            Act::Hit { to, .. } | Act::Heal { to, .. } => at(to).is_some(),
+            Act::Might { to, .. } => at(to).is_some_and(Afloat::alive),
+            // Of a supply's part it isn't known till the price is paid.
+            Act::Kill { to, by } => at(to).is_some_and(|b| b.alive() && (by.of.is_some() || b.health <= by.n)),
+            Act::Fade { to } => at(to).is_some_and(|b| !b.alive()),
+            _ => false,
+        })
     }
 
     fn may(&self, action: Action) -> bool {
@@ -261,8 +293,13 @@ impl State {
                 let id = me.hand.remove(hand);
                 let card = &self.cards[id];
                 me.supply[card.color as usize] -= card.cost;
+                let beast = card.beast;
+                if let (Some(_), Some(lane)) = (beast, lane) {
+                    self.fade(side, lane, &mut ev);
+                }
                 ev.push(Event::Play { side, card: id, lane });
-                match (card.beast, lane) {
+                let me = &mut self.sides[side];
+                match (beast, lane) {
                     (Some(beast), Some(lane)) => {
                         me.lanes[lane] = Some(Afloat { card: id, attack: beast.attack, health: beast.health, fresh: !beast.swift });
                     }
@@ -294,7 +331,7 @@ impl State {
         self.draw(side);
         self.glow(ev);
         for lane in 0..LANES {
-            if let Some(beast) = &self.sides[side].lanes[lane] {
+            if let Some(beast) = self.living(side, lane) {
                 self.fire(side, beast.card, Some(lane), Trigger::Turn);
             }
         }
@@ -310,7 +347,7 @@ impl State {
             if self.winner.is_some() {
                 return;
             }
-            let Some(me) = &mut self.sides[side].lanes[lane] else { continue };
+            let Some(me) = self.sides[side].lanes[lane].as_mut().filter(|b| b.alive()) else { continue };
             if std::mem::take(&mut me.fresh) {
                 continue;
             }
@@ -326,13 +363,18 @@ impl State {
             }
             let mut killed = false;
             for l in struck {
-                if self.sides[foe].lanes[l].is_some() {
+                if self.living(foe, l).is_some() {
                     let over = self.hit(foe, l, blow, self.cards[card].color, ev);
                     if beast.pierce && l == lane && over > 0 {
                         self.wound(foe, over, ev);
                     }
-                    killed |= self.sides[foe].lanes[l].is_none();
-                } else if l == lane {
+                    killed |= self.living(foe, l).is_none();
+                    continue;
+                }
+                if blow > 0 {
+                    self.fade(foe, l, ev);
+                }
+                if l == lane {
                     self.wound(foe, blow, ev);
                 }
             }
@@ -356,10 +398,23 @@ impl State {
         ev.push(Event::Moon { lane: self.moon });
     }
 
+    /// The ghost there, if there's one, is gone.
+    fn fade(&mut self, side: usize, lane: usize, ev: &mut Vec<Event>) {
+        let place = &mut self.sides[side].lanes[lane];
+        if place.as_ref().is_some_and(|b| !b.alive()) {
+            let card = place.take().unwrap().card;
+            self.sides[side].spent.push(card);
+            ev.push(Event::Fade { side, lane });
+            self.fire(side, card, Some(lane), Trigger::Fade);
+        }
+    }
+
     /// A beast hit; how much of the blow was more than it took to kill it.
     fn hit(&mut self, side: usize, lane: usize, n: i32, from: Color, ev: &mut Vec<Event>) -> i32 {
-        let s = &mut self.sides[side];
-        let Some(beast) = &mut s.lanes[lane] else { return 0 };
+        if n > 0 && self.living(side, lane).is_none() {
+            self.fade(side, lane, ev);
+        }
+        let Some(beast) = self.sides[side].lanes[lane].as_mut().filter(|b| b.alive()) else { return 0 };
         let card = &self.cards[beast.card];
         let opposed = if n > 0 && from.opposite() == card.color { OPPOSED } else { 0 };
         let armor = card.beast.map_or(0, |b| b.armor) + self.auras[side].armor[lane];
@@ -370,10 +425,6 @@ impl State {
         beast.health -= n;
         let (health, card) = (beast.health, beast.card);
         ev.push(Event::Health { side, lane, health });
-        if health <= 0 {
-            s.lanes[lane] = None;
-            s.spent.push(card);
-        }
         self.fire(side, card, Some(lane), if health > 0 { Trigger::Hurt } else { Trigger::Death });
         -health
     }
@@ -391,7 +442,7 @@ impl State {
         let mut now = [Auras::default(); 2];
         for side in 0..2 {
             for lane in 0..LANES {
-                let Some(beast) = &self.sides[side].lanes[lane] else { continue };
+                let Some(beast) = self.living(side, lane) else { continue };
                 let card = &self.cards[beast.card];
                 for rule in card.rules.iter().filter(|r| r.on == Trigger::While && self.holds(side, r, card.color)) {
                     let n = |by| self.amount(side, by, card.color);
@@ -443,9 +494,9 @@ impl State {
                 self.line.clear();
                 return;
             }
-            if !matches!(on, Trigger::Play | Trigger::Death) {
+            if !matches!(on, Trigger::Play | Trigger::Death | Trigger::Fade) {
                 // Dead since: says no more.
-                let alive = lane.and_then(|l| self.sides[side].lanes[l].as_ref()).is_some_and(|b| b.card == card);
+                let alive = lane.and_then(|l| self.living(side, l)).is_some_and(|b| b.card == card);
                 if !alive {
                     continue;
                 }
@@ -491,10 +542,10 @@ impl State {
         by.n + by.of.map_or(0, |hue| self.sides[side].supply[hue.of(own) as usize] / by.per)
     }
 
-    /// The beasts a target names now: side, lane.
+    /// The beasts a target names now, ghosts too: side, lane.
     fn beasts(&self, side: usize, to: Target, lane: Option<usize>) -> Vec<(usize, usize)> {
         let foe = 1 - side;
-        let health = |l: usize| self.sides[foe].lanes[l].as_ref().map(|b| b.health);
+        let health = |l: usize| self.living(foe, l).map(|b| b.health);
         let all = |s: usize| (0..LANES).map(move |l| (s, l));
         let beside = |s: usize| {
             all(s).filter(|&(_, l)| lane.is_some_and(|at| l.abs_diff(at) == 1)).collect()
@@ -541,6 +592,10 @@ impl State {
                             let Some(beast) = &mut self.sides[s].lanes[lane] else { continue };
                             let health = (beast.health + n).min(self.cards[beast.card].beast.map_or(0, |b| b.health));
                             if health != beast.health {
+                                if !beast.alive() && health > 0 {
+                                    // Back as it was, but as one just played.
+                                    beast.fresh = self.cards[beast.card].beast.is_some_and(|b| !b.swift);
+                                }
                                 beast.health = health;
                                 ev.push(Event::Health { side: s, lane, health });
                             }
@@ -551,7 +606,7 @@ impl State {
             Act::Might { to, by } => {
                 let n = self.amount(side, by, own);
                 for (s, lane) in self.beasts(side, to, lane) {
-                    let Some(beast) = &mut self.sides[s].lanes[lane] else { continue };
+                    let Some(beast) = self.sides[s].lanes[lane].as_mut().filter(|b| b.alive()) else { continue };
                     let least = if self.cards[beast.card].beast.is_some_and(|b| b.of.is_some()) { -MOST } else { 0 };
                     let attack = (beast.attack + n).clamp(least, MOST);
                     if attack != beast.attack {
@@ -560,6 +615,17 @@ impl State {
                     }
                 }
             }
+            Act::Kill { to, by } => {
+                let n = self.amount(side, by, own);
+                for (s, lane) in self.beasts(side, to, lane) {
+                    let Some(beast) = self.sides[s].lanes[lane].as_mut().filter(|b| b.alive() && b.health <= n) else { continue };
+                    beast.health = 0;
+                    let card = beast.card;
+                    ev.push(Event::Health { side: s, lane, health: 0 });
+                    self.fire(s, card, Some(lane), Trigger::Death);
+                }
+            }
+            Act::Fade { to } => self.beasts(side, to, lane).into_iter().for_each(|(s, l)| self.fade(s, l, ev)),
             Act::Supply { foe: theirs, color, by } => {
                 let n = self.amount(side, by, own);
                 let whose = if theirs { foe } else { side };

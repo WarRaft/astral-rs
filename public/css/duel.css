@@ -78,6 +78,8 @@
 .duel .duel-sleep .duel-shield { position: absolute; top: 2px; left: auto; right: 6px }
 .duel-stats .hurt { color: #ff9c8a }
 .duel-card.fresh .duel-art { opacity: .55 }
+.duel-berth .duel-card.ghost { border-style: dashed; opacity: .6 }
+.duel-card.ghost .duel-art { filter: grayscale(.85) brightness(1.2) }
 
 .duel-hint { display: flex; align-items: center; gap: 14px; padding: 6px 10px }
 .duel-hint span:first-child { flex: 1 }

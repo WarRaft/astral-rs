@@ -38,16 +38,23 @@ fn half(s: &State, side: usize) -> f64 {
     v += s.auras[side].guard.min(20) as f64 * 2.0 + s.auras[side].signal.min(20) as f64 * 0.8;
     for lane in 0..LANES {
         let Some(beast) = &me.lanes[lane] else { continue };
+        if !beast.alive() {
+            // It may yet come back; and something may be left for its end.
+            v += (2.0 + beast.health as f64 * 0.2).max(0.0);
+            let last = s.cards[beast.card].rules.iter().filter(|r| r.on == Trigger::Fade);
+            v += last.map(|r| promise(s, side, r, s.cards[beast.card].color)).sum::<f64>();
+            continue;
+        }
         let Some(built) = s.cards[beast.card].beast else { continue };
         let attack = (s.attack(side, lane) + if s.moon == lane { MOON } else { 0 }) as f64;
         // A beast is worth the blows it'll live to strike.
         v += attack * 1.1 + beast.health as f64 * 0.45 + (built.armor + s.auras[side].armor[lane]).max(0) as f64 * 1.5;
         v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r, s.cards[beast.card].color)).sum::<f64>();
-        if s.sides[1 - side].lanes[lane].is_none() {
+        if s.living(1 - side, lane).is_none() {
             v += attack * 0.8;
         }
         if built.splash {
-            let more = (0..LANES).filter(|&l| l != lane && s.sides[1 - side].lanes[l].is_some()).count();
+            let more = (0..LANES).filter(|&l| l != lane && s.living(1 - side, l).is_some()).count();
             v += attack * (0.3 + 0.5 * more as f64);
         }
     }
@@ -63,7 +70,7 @@ fn promise(s: &State, side: usize, rule: &Rule, own: Color) -> f64 {
         Trigger::Turn => 1.5,
         Trigger::Strike => 1.2,
         Trigger::Hurt => 0.8,
-        Trigger::Kill | Trigger::Death => 0.6,
+        Trigger::Kill | Trigger::Death | Trigger::Fade => 0.6,
     };
     let much = |by: Amount| {
         s.amount(side, by, own).clamp(-20, 20) as f64
@@ -84,6 +91,8 @@ fn promise(s: &State, side: usize, rule: &Rule, own: Color) -> f64 {
         Act::Heal { to, by } | Act::Might { to, by } | Act::Armor { to, by } => -much(by) * reach(to),
         Act::Supply { foe, color, by } => much(by) * if foe { -0.6 } else { 0.6 } * if color.is_none() { 3.0 } else { 1.0 },
         Act::Draw { by } => much(by),
+        Act::Kill { to, by } => much(by) * reach(to) * 0.7,
+        Act::Fade { to } => reach(to),
         Act::Moon => 0.5,
         Act::Guard { .. } | Act::Signal { .. } => 0.0,
     }

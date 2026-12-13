@@ -63,9 +63,15 @@ at the moment; with `splash` it strikes every enemy beast, the sleep only
 through an empty lane. `near` and `aside` are one's own and the enemies in
 the lanes beside.
 
-- Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
+- Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`, `fade`; a signal
   has only `play`.
-- Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`.
+- Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`,
+  `kill` (the living of no more health than `by`, with no damage), `fade`
+  (ghosts only).
+- The dead stay ghosts with the health the blow left them (0 or less):
+  that's `death`. Healed above 0, alive again. A hit on its place, a blow
+  through it (which goes on to the sleep) or a beast put there, and the
+  ghost is gone: `fade`; only then is its card spent.
 - `"on": "while"` is no moment: the rule holds as long as the beast is in
   play. Its acts: `might` and `armor` (to beasts), `guard` (blows on one's
   sleep are weaker), `signal` (one's signals hit harder). Equal ones add

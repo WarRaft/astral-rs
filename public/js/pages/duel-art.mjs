@@ -81,10 +81,14 @@ const figures = [
     // Dust: what a moth's wing or a beam of light leaves.
     () => '<path d="M34 0h34l38 120H42z" fill="#fff6cf" opacity=".28"/><path d="M14 84C4 60 30 50 40 62c8 10-4 20-10 12M106 48c8-22-18-32-28-18-6 10 6 18 12 10M22 100q40 16 76-10 10-12-4-18" stroke="#f0e2c4" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M36 92q24 8 46-8M52 40Q40 26 52 14" stroke="#cdb98f" stroke-width="3.5" fill="none" stroke-linecap="round"/>'
         + [[58, 58, 6], [72, 70, 4], [46, 76, 4], [64, 34, 4], [80, 54, 3], [34, 40, 3], [60, 84, 3], [92, 76, 3], [26, 22, 2.5], [74, 18, 2.5], [50, 98, 2.5], [98, 98, 2.5], [14, 46, 2], [108, 22, 2]].map(([x, y, r]) => `<path d="M${x} ${y - r * 2}L${x + r * .6} ${y - r * .6} ${x + r * 2} ${y} ${x + r * .6} ${y + r * .6} ${x} ${y + r * 2} ${x - r * .6} ${y + r * .6} ${x - r * 2} ${y} ${x - r * .6} ${y - r * .6}z" fill="#fffbe6"/>`).join(''),
+    // Mortifying: a flower let fall its petals, its soul leaving it.
+    () => '<path d="M62 118C64 92 70 74 58 56" stroke="#3d6b4a" stroke-width="5" fill="none"/><path d="M65 92q18-14 28 0-14 10-28 0z" fill="#3d6b4a"/><path d="M58 56C44 44 24 50 22 70c8 2 12-2 14-6-2 10 2 16 8 18 2-6 4-10 4-16 4 6 10 8 14 6 0-8 0-12-4-16z" fill="#4a3a52"/><path d="M58 56q-18-4-28 8M57 58q-8 8-11 18" stroke="#786084" stroke-width="2.5" fill="none"/><path d="M18 98q8-8 14 0-6 8-14 0zM40 108q6-8 14-2-4 8-14 2zM84 110q8-6 12 2-8 4-12-2z" fill="#786084"/><path d="M74 48C62 34 70 12 86 12s24 16 18 32c-2 8 4 12 10 12-10 8-18 2-22-2-4 4-12 2-18-6z" fill="#f4f0ff" opacity=".9"/><ellipse cx="82" cy="30" rx="3" ry="4.5" fill="#2a2340"/><ellipse cx="94" cy="30" rx="3" ry="4.5" fill="#2a2340"/><ellipse cx="88" cy="40" rx="3" ry="2.5" fill="#2a2340"/>',
+    // Oblivion: a ghost going to wisps.
+    () => '<circle cx="60" cy="56" r="46" fill="none" stroke="#fff" stroke-width="3" stroke-dasharray="3 12" stroke-linecap="round" opacity=".7"/><path d="M30 96C24 48 34 18 58 18c16 0 26 12 28 32l-6 4 8 8-8 8 6 8-10 4 4 10-12-4-6 10-8-10-8 10-6-10z" fill="#f4f0ff" opacity=".92"/><path d="M92 50l8-4-2 9zM94 66l10 0-6 7zM90 82l8 4-8 4zM104 54l8-5-1 8zM108 76l7 2-5 5zM102 36l6-6 1 8zM84 100l7 2-5 5z" fill="#f4f0ff" opacity=".8"/><path d="M40 48q6 6 12 0M60 48q6 6 12 0" stroke="#2a2340" stroke-width="3.5" fill="none" stroke-linecap="round"/><ellipse cx="56" cy="64" rx="5" ry="3.5" fill="#2a2340"/>',
 ]
 
 /** Their heads are high: a low frame shows these from the top, the rest by the middle. */
-const tall = new Set([1, 3, 7, 11, 15, 16, 22, 24, 25, 26, 29, 30, 32, 33])
+const tall = new Set([1, 3, 7, 11, 15, 16, 22, 24, 25, 26, 29, 30, 32, 33, 36, 37])
 
 /** The gradients the pictures share: once in the page. */
 export const defs = () => `<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${Object.entries(sky).map(([k, [a, b, c]]) =>
