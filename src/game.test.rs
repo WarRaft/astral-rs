@@ -1,6 +1,6 @@
 use super::*;
 use crate::bot;
-use crate::cards::{Beast, Rule};
+use crate::cards::{Beast, Num, When};
 
 /// The deck's cards as they were made here: numbers of the test's own.
 fn card(name: &str, beast: Option<Beast>, rules: Vec<Rule>) -> Card {
@@ -143,7 +143,7 @@ fn duels_end_and_cards_are_kept() {
 }
 
 fn rule(on: Trigger, act: Act) -> Rule {
-    Rule { on, act }
+    Rule { on, act, when: None }
 }
 
 fn n(n: i32) -> Amount {
@@ -167,7 +167,7 @@ fn put(s: &mut State, side: usize, lane: usize, card: usize) {
 }
 
 const fn body(attack: i32, health: i32) -> Beast {
-    Beast { attack, health, armor: 0, swift: false, pierce: false }
+    Beast { attack, of: None, per: 1, health, armor: 0, swift: false, pierce: false, splash: false }
 }
 
 #[test]
@@ -216,4 +216,60 @@ fn an_endless_chain_is_cut() {
     assert_eq!(fires, CHAIN as usize);
     assert!(s.line.is_empty());
     assert_eq!(again.act(PASS).unwrap(), ev);
+}
+
+#[test]
+fn splash_strikes_all_beasts_the_lamp_only_through_an_empty_lane() {
+    let mut s = own(vec![
+        (Beast { splash: true, ..body(3, 9) }, vec![rule(Trigger::Kill, Act::Heal { to: Target::MyLamp, by: n(1) })]),
+        (body(1, 5), vec![]),
+        (body(1, 2), vec![]),
+    ]);
+    s.sides[0].flame = 10;
+    put(&mut s, 0, 0, 0);
+    put(&mut s, 1, 0, 1);
+    put(&mut s, 1, 1, 2);
+    put(&mut s, 1, 2, 2);
+    let mut open = s.clone();
+    s.act(PASS).unwrap();
+    assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, 2);
+    assert!(s.sides[1].lanes[1].is_none() && s.sides[1].lanes[2].is_none());
+    assert_eq!(s.sides[1].flame, FLAME);
+    assert_eq!(s.sides[0].flame, 11); // one strike, however many it killed
+
+    open.sides[1].lanes[0] = None;
+    open.act(PASS).unwrap();
+    assert_eq!(open.sides[1].flame, FLAME - 3);
+    assert!(open.sides[1].lanes[1].is_none());
+}
+
+#[test]
+fn an_attack_follows_a_supply() {
+    let mut s = own(vec![(Beast { of: Some(Suit::Water), per: 2, ..body(1, 9) }, vec![])]);
+    put(&mut s, 0, 0, 0);
+    assert_eq!(s.attack(0, 0), 5); // 1 + 9 / 2
+    s.sides[0].supply[Suit::Water as usize] = 3;
+    s.act(PASS).unwrap();
+    assert_eq!(s.sides[1].flame, FLAME - 2);
+}
+
+#[test]
+fn a_condition_is_looked_at_once_the_price_is_paid() {
+    let lit = |when| {
+        let hit = Act::Hit { to: Target::FoeLamp, by: n(5) };
+        let mut s = own(vec![(body(0, 5), vec![Rule { when: Some(when), ..rule(Trigger::Play, hit) }])]);
+        let mut card = s.cards[0].clone();
+        card.cost = 4;
+        s.cards = Arc::new(vec![card]);
+        s.sides[0].hand = vec![0];
+        s.sides[1].supply[Suit::Air as usize] = 4;
+        s.act(play(0)).unwrap(); // Earth: 9 − 4 = 5 left
+        s.sides[1].flame < FLAME
+    };
+    let when = |more, n| When { suit: Suit::Earth, more, than: Num { n, cost: 0 }, foe: None };
+    assert!(lit(when(true, 4)));
+    assert!(!lit(when(true, 5)) && !lit(when(false, 5)));
+    assert!(lit(when(false, 6)));
+    assert!(lit(When { foe: Some(Suit::Air), ..when(true, 99) }));
+    assert!(!lit(When { foe: Some(Suit::Air), ..when(false, 0) }));
 }

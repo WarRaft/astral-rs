@@ -115,6 +115,16 @@ fn one() -> i32 {
     1
 }
 
+impl Amount {
+    fn num(self) -> Num {
+        Num { n: self.n, cost: self.cost }
+    }
+
+    fn check(self) -> bool {
+        self.num().check() && (1..=9).contains(&self.per)
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(tag = "do", rename_all = "lowercase")]
 pub enum Act {
@@ -134,11 +144,31 @@ pub struct Rule {
     pub on: Trigger,
     #[serde(flatten)]
     pub act: Act,
+    /// Only if so, when its turn to act comes (a card's price is paid by then).
+    #[serde(default, rename = "if", skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+}
+
+/// The owner's supply of `suit` more (or less) than a number, or than the
+/// enemy's of `foe`; equal is neither.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct When {
+    pub suit: Suit,
+    pub more: bool,
+    #[serde(default)]
+    pub than: Num,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub foe: Option<Suit>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Beast {
     pub attack: i32,
+    /// And one more for each `per` of its owner's `of`, as that is now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Suit>,
+    #[serde(default = "one")]
+    pub per: i32,
     pub health: i32,
     /// Every hit on it is so much weaker.
     #[serde(default)]
@@ -149,6 +179,9 @@ pub struct Beast {
     /// What's left of a blow that kills goes on to the lamp.
     #[serde(default)]
     pub pierce: bool,
+    /// Strikes every enemy beast, not only the one across.
+    #[serde(default)]
+    pub splash: bool,
 }
 
 /// A card in play: a plan at its slot.
@@ -166,7 +199,7 @@ pub struct Card {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Body {
-    pub attack: Num,
+    pub attack: Amount,
     pub health: Num,
     #[serde(default)]
     pub armor: Num,
@@ -174,6 +207,9 @@ pub struct Body {
     pub swift: bool,
     #[serde(default)]
     pub pierce: bool,
+    /// Strikes every enemy beast, not only the one across.
+    #[serde(default)]
+    pub splash: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -217,8 +253,11 @@ impl Plan {
             if let Some(by) = rule.act.by() {
                 // With a supply added a minus still counts.
                 let least = if by.of.is_some() { -MOST } else { least };
-                by.n = Num { n: by.n, cost: by.cost }.at(slot).clamp(least, MOST);
+                by.n = by.num().at(slot).clamp(least, MOST);
                 by.cost = 0;
+            }
+            if let Some(when) = &mut rule.when {
+                when.than = Num { n: when.than.at(slot).clamp(0, MOST), cost: 0 };
             }
             rule
         });
@@ -227,11 +266,14 @@ impl Plan {
             suit: self.suit,
             cost: slot,
             beast: self.beast.map(|b| Beast {
-                attack: b.attack.at(slot).clamp(0, MOST),
+                attack: b.attack.num().at(slot).clamp(if b.attack.of.is_some() { -MOST } else { 0 }, MOST),
+                of: b.attack.of,
+                per: b.attack.per,
                 health: b.health.at(slot).clamp(1, MOST),
                 armor: b.armor.at(slot).clamp(0, MOST),
                 swift: b.swift,
                 pierce: b.pierce,
+                splash: b.splash,
             }),
             rules: rules.collect(),
             art: None,
@@ -263,7 +305,7 @@ impl Plan {
             if matches!(act, Act::Might { to, .. } if to.lamp()) {
                 return Err("У маяка нет урона");
             }
-            if act.by().is_some_and(|by| !Num { n: by.n, cost: by.cost }.check() || !(1..=9).contains(&by.per)) {
+            if act.by().is_some_and(|by| !by.check()) || rule.when.is_some_and(|w| !w.than.check()) {
                 return Err("Величина навыка вне пределов");
             }
         }

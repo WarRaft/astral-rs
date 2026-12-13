@@ -46,6 +46,12 @@ signal is 2 stronger against the opposite element's beast.
 `{"on": trigger, "do": act, "to": target, "by": {"n": 2, "cost": 2, "of": "water", "per": 3}}`:
 2 and the price, and 1 more for each 3 of the owner's Water.
 
+A rule may have an `"if"`: `{"suit": "sun", "more": true, "foe": "moon"}`
+(the owner's Sun more than the enemy's Moon) or `"than": {"n": 3}` in
+place of `foe`; looked at once the card's price is paid. A beast's attack
+may grow with a supply too (`of`, `per`), as that is at the moment; with
+`splash` it strikes every enemy beast, the lamp only through an empty lane.
+
 - Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
   has only `play`.
 - Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `beam`.

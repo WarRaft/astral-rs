@@ -1,6 +1,6 @@
 import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {SUITS, SUIT, OPPOSITE, GROWS, ON, DO, TO, at, face, words} from './duel-card.mjs'
+import {SUITS, SUIT, OPPOSITE, GROWS, ON, DO, TO, at, face, much, words} from './duel-card.mjs'
 
 // The cards: the deck put together, one's own cards made. Kept in the
 // browser: `own` the plans by a key, `deck` what's in each slot
@@ -183,18 +183,17 @@ export function cardsPage(stage, rules, leave) {
     /** A plan's words: its formulas, not a slot's numbers. */
     function lines(card) {
         const b = card.beast
-        const grown = x => words({rules: [{do: 'draw', by: x}]})[0].split(': ')[1]
-        return [b ? `${t('Урон')}: ${grown(b.attack)} · ${t('Здоровье')}: ${grown(b.health)}` : t('Заклинание'),
-            ...words({...card, beast: b && {...b, armor: b.armor?.n || b.armor?.cost ? b.armor : null}})]
+        return [b ? `${t('Урон')}: ${much(b.attack)} · ${t('Здоровье')}: ${much(b.health)}` : t('Заклинание'),
+            ...words({...card, beast: b && {...b, of: null, armor: b.armor?.n || b.armor?.cost ? b.armor : null}})]
     }
 
-    const blank = () => ({name: t('Новая карта'), suit, beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false}, rules: []})
+    const blank = () => ({name: t('Новая карта'), suit, beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false, splash: false}, rules: []})
 
     /** The editor; `key` null: a new one. */
     function edit(key, card) {
         delete card.art
         card.rules ??= []
-        if (card.beast) card.beast = {swift: false, pierce: false, ...card.beast, armor: card.beast.armor ?? {n: 0}}
+        if (card.beast) card.beast = {swift: false, pierce: false, splash: false, ...card.beast, armor: card.beast.armor ?? {n: 0}}
         let beast = card.beast ?? blank().beast // kept while it's a signal
         const slot = {n: 4} // the one it's shown in
         const shown = h('div.duel-shown.big')
@@ -249,10 +248,37 @@ export function cardsPage(stage, rules, leave) {
             })),
         ]
 
+        /** A number's part of a supply. */
+        const fed = by => [
+            field('+ от запаса', select({'': 'нет', ...SUIT}, by.of ?? '', x => {
+                if (x) Object.assign(by, {of: x, per: by.per ?? 2})
+                else { delete by.of; delete by.per }
+            }, true)),
+            by.of && field('По 1 за каждые', number(by, 'per', 1, 9)),
+        ]
+
+        /** "If my supply is more or less than a number, or than the enemy's". */
+        function condition(r) {
+            const w = r.if
+            const pick = field('Если мой запас', select({'': 'без условия', ...SUIT}, w?.suit ?? '', x => {
+                if (!x) delete r.if
+                else if (w) w.suit = x
+                else r.if = {suit: x, more: true, foe: OPPOSITE[x]}
+            }, true))
+            if (!w) return [pick]
+            return [pick,
+                field('Сравнить', select({more: 'больше', less: 'меньше'}, w.more ? 'more' : 'less', x => w.more = x === 'more')),
+                field('Чем', select({'': 'число', ...Object.fromEntries(SUITS.map(s => [s, `${t('у врага')}: ${t(SUIT[s])}`]))}, w.foe ?? '', x => {
+                    if (x) { w.foe = x; delete w.than }
+                    else { delete w.foe; w.than = {n: 3} }
+                }, true)),
+                ...(w.foe ? [] : grown('Число', w.than ??= {n: 3}))]
+        }
+
         function rule(r, i) {
             const by = r.by
             const change = make => {
-                const fresh = {on: r.on, do: make}
+                const fresh = {on: r.on, do: make, ...(r.if && {if: r.if})}
                 if (make !== 'beam') fresh.by = by ?? {n: 1}
                 if (['hit', 'heal', 'might'].includes(make)) fresh.to = r.to && !(make === 'might' && r.to.endsWith('lamp')) ? r.to : make === 'hit' ? 'across' : 'own'
                 if (make === 'supply') Object.assign(fresh, {foe: false, suit: null})
@@ -266,11 +292,8 @@ export function cardsPage(stage, rules, leave) {
                 r.do === 'supply' && field('Чей', select({mine: 'свой', foe: 'чужой'}, r.foe ? 'foe' : 'mine', x => r.foe = x === 'foe')),
                 r.do === 'supply' && field('Какой', select({'': 'каждый', ...SUIT}, r.suit ?? '', x => r.suit = x || null)),
                 ...(by ? grown('Сколько', by) : []),
-                by && field('+ от запаса', select({'': 'нет', ...SUIT}, by.of ?? '', x => {
-                    if (x) Object.assign(by, {of: x, per: by.per ?? 2})
-                    else { delete by.of; delete by.per }
-                }, true)),
-                by?.of && field('По 1 за каждые', number(by, 'per', 1, 9)),
+                ...(by ? fed(by) : []),
+                ...condition(r),
                 h('button', {type: 'button', onclick: () => { card.rules.splice(i, 1); draw(); show() }}, t('Убрать навык')))
         }
 
@@ -291,8 +314,8 @@ export function cardsPage(stage, rules, leave) {
                             for (const r of card.rules) r.on = 'play'
                         }
                     }, true))),
-                b && h('div.duel-fields', {}, ...grown('Урон', b.attack), ...grown('Здоровье', b.health), ...grown('Броня', b.armor),
-                    field('Атакует сразу', tick('swift')), field('Лишний урон в маяк', tick('pierce'))),
+                b && h('div.duel-fields', {}, ...grown('Урон', b.attack), ...fed(b.attack), ...grown('Здоровье', b.health), ...grown('Броня', b.armor),
+                    field('Атакует сразу', tick('swift')), field('Лишний урон в маяк', tick('pierce')), field('Сплэш', tick('splash'))),
                 h('h3', {}, t('Навыки')),
                 ...card.rules.map(rule),
                 card.rules.length < 6 && h('button', {type: 'button', onclick: () => {

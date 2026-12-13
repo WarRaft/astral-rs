@@ -18,8 +18,8 @@ export function at(plan, slot) {
     return {
         ...plan,
         cost: slot,
-        beast: b && {...b, attack: num(b.attack, slot, 0), health: num(b.health, slot, 1), armor: num(b.armor, slot, 0)},
-        rules: (plan.rules ?? []).map(r => r.by
+        beast: b && {...b, attack: num(b.attack, slot, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1, health: num(b.health, slot, 1), armor: num(b.armor, slot, 0)},
+        rules: (plan.rules ?? []).map(r => r.if?.than ? {...r, if: {...r.if, than: {n: num(r.if.than, slot, 0)}}} : r).map(r => r.by
             ? {...r, by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || r.do === 'might' || r.do === 'supply' ? -MOST : 0)}}
             : r),
     }
@@ -43,12 +43,17 @@ export const TO = {
     strongest: 'самый здоровый враг', weakest: 'самый слабый враг', my_lamp: 'свой маяк', foe_lamp: 'чужой маяк',
 }
 
-function much(by, sign) {
+/** An amount in words: its number, and what it has of a supply. */
+export function much(by, sign) {
     const {n, of, per = 1} = by
     const base = by.cost ? formula(by) : sign && n >= 0 ? `+${n}` : `${n}`
     if (!of) return base
     const more = per > 1 ? `${t(SUIT[of])}/${per}` : t(SUIT[of])
     return n === 0 && !by.cost ? more : `${base} + ${more}`
+}
+
+function when({suit, more, than, foe}) {
+    return `${t('если')} ${t(SUIT[suit])} ${more ? '>' : '<'} ${foe ? t('чужой запас: {suit}', {suit: t(SUIT[foe])}) : formula(than ?? {n: 0})}`
 }
 
 function act(r) {
@@ -65,12 +70,18 @@ export function words({beast: b, rules = []}) {
         b?.swift && t('Атакует сразу'),
         !!b?.armor && t('Броня {n}', {n: typeof b.armor === 'object' ? formula(b.armor) : b.armor}),
         b?.pierce && t('Лишний урон уходит в маяк'),
-        ...rules.map(r => b ? `${t(ON[r.on])} → ${act(r)}` : act(r)),
+        b?.splash && t('Сплэш: бьёт всех врагов'),
+        b?.of && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per})}),
+        ...rules.map(r => `${b ? `${t(ON[r.on])} → ` : ''}${act(r)}${r.if ? `, ${when(r.if)}` : ''}`),
     ].filter(Boolean)
 }
 
-/** A card's face, or (afloat: as it is now) in a lane. */
-export function face(card, afloat) {
+/** How hard a beast strikes, its owner's supplies being these. */
+export const strikes = (attack, {of, per}, supply) =>
+    Math.min(MOST, Math.max(0, attack + (of && supply ? Math.trunc(supply[SUITS.indexOf(of)] / per) : 0)))
+
+/** A card's face, or (afloat: as it is now) in a lane; its owner's supplies, if it's in a duel. */
+export function face(card, afloat, supply) {
     const b = card.beast
     const said = words(card)
     const el = h(`div.duel-card.${card.suit}`, {title: [card.name, ...said].join('\n')})
@@ -80,7 +91,7 @@ export function face(card, afloat) {
     if (b) {
         const now = afloat ?? b
         const tone = (n, of) => n < of ? 'hurt' : n > of ? 'grown' : ''
-        el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, now.attack), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
+        el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
     }
     el.append(h('div.duel-name', {}, t(card.name)))
     if (!afloat) el.append(h('div.duel-words', {}, ...said.map(line => h('div', {}, line))))

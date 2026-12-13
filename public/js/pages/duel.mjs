@@ -1,7 +1,7 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
-import {SUITS, SUIT, OPPOSITE, ON, face, words} from './duel-card.mjs'
+import {SUITS, SUIT, OPPOSITE, ON, face, much, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
 
 // «Два маяка»: the duel's page. The server has the rules: it says which
@@ -103,7 +103,7 @@ function table(stage, rules, id, token, leave) {
         return h(`div.duel-about.${about.suit}`, {},
             h('b', {}, t(about.name)),
             h('p', {}, [t(SUIT[about.suit]), t('цена {n}', {n: about.cost}),
-                b ? t('урон {a}, здоровье {b}', {a: b.attack, b: b.health}) : t('заклинание')].join(' · ')),
+                b ? t('урон {a}, здоровье {b}', {a: much({n: b.attack, of: b.of, per: b.per}), b: b.health}) : t('заклинание')].join(' · ')),
             ...words(about).map(line => h('p', {}, line)),
             h('p.duel-dim', {}, t('По стихии «{suit}» бьёт на {n} сильнее.', {suit: t(SUIT[OPPOSITE[about.suit]]), n: rules.opposed})))
     }
@@ -152,7 +152,7 @@ function table(stage, rules, id, token, leave) {
             const move = aims.find(m => m.lane === lane)
             const berth = i => {
                 const a = view.sides[i].lanes[lane]
-                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a))
+                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a, view.sides[i].supply))
             }
             return h(`button.duel-lane${view.beam === lane ? '.beam' : ''}${move ? '.aim' : ''}`,
                 {type: 'button', 'aria-disabled': `${!move}`, tabindex: move ? 0 : -1, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
@@ -160,7 +160,7 @@ function table(stage, rules, id, token, leave) {
         })
         const hand = view.hand.map((n, i) => {
             const can = !busy && plays(i).length > 0
-            const card = face(cards[n])
+            const card = face(cards[n], null, view.sides[view.seat].supply)
             return h(`button.duel-held${picked === i ? '.picked' : ''}`, {
                 type: 'button', 'aria-disabled': `${!can}`,
                 onclick: () => {

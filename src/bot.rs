@@ -37,12 +37,16 @@ fn half(s: &State, side: usize) -> f64 {
     for lane in 0..LANES {
         let Some(beast) = &me.lanes[lane] else { continue };
         let Some(built) = s.cards[beast.card].beast else { continue };
-        let attack = (beast.attack + if s.beam == lane { BEAM } else { 0 }) as f64;
+        let attack = (s.attack(side, lane) + if s.beam == lane { BEAM } else { 0 }) as f64;
         // A beast is worth the blows it'll live to strike.
         v += attack * 1.1 + beast.health as f64 * 0.45 + built.armor as f64 * 1.5;
         v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r)).sum::<f64>();
         if s.sides[1 - side].lanes[lane].is_none() {
             v += attack * 0.8;
+        }
+        if built.splash {
+            let more = (0..LANES).filter(|&l| l != lane && s.sides[1 - side].lanes[l].is_some()).count();
+            v += attack * (0.3 + 0.5 * more as f64);
         }
     }
     v
@@ -69,7 +73,9 @@ fn promise(s: &State, side: usize, rule: &Rule) -> f64 {
         Target::Across | Target::Strongest | Target::Weakest => 0.5,
         Target::Foes | Target::FoeLamp => 1.0,
     };
-    often * match rule.act {
+    // What doesn't hold now may later.
+    let likely = if s.holds(side, rule) { 1.0 } else { 0.4 };
+    often * likely * match rule.act {
         Act::Hit { to, by } => much(by) * reach(to),
         Act::Heal { to, by } | Act::Might { to, by } => -much(by) * reach(to),
         Act::Supply { foe, suit, by } => much(by) * if foe { -0.6 } else { 0.6 } * if suit.is_none() { 3.0 } else { 1.0 },

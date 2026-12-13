@@ -12,7 +12,7 @@
 //! harder, whoever's it is; so does one whose element is the opposite of
 //! the beast's it hits; the beam moves a lane once both have gone.
 
-use crate::cards::{Act, Amount, Card, MOST, STOCK, SUITS, Suit, Target, Trigger, stock};
+use crate::cards::{Act, Amount, Card, MOST, Rule, STOCK, SUITS, Suit, Target, Trigger, stock};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -282,20 +282,30 @@ impl State {
             if std::mem::take(&mut me.fresh) {
                 continue;
             }
-            let (card, attack) = (me.card, me.attack);
+            let card = me.card;
             let Some(beast) = self.cards[card].beast else { continue };
-            let blow = attack + if self.beam == lane { BEAM } else { 0 };
+            let blow = self.attack(side, lane) + if self.beam == lane { BEAM } else { 0 };
             ev.push(Event::Fight { side, lane });
-            if self.sides[1 - side].lanes[lane].is_none() {
-                self.burn(1 - side, blow, ev);
-            } else {
-                let over = self.hit(1 - side, lane, blow, self.cards[card].suit, ev);
-                if beast.pierce && over > 0 {
-                    self.burn(1 - side, over, ev);
+            let foe = 1 - side;
+            // The one across first, or the lamp if there's none.
+            let mut struck = vec![lane];
+            if beast.splash {
+                struck.extend((0..LANES).filter(|&l| l != lane));
+            }
+            let mut killed = false;
+            for l in struck {
+                if self.sides[foe].lanes[l].is_some() {
+                    let over = self.hit(foe, l, blow, self.cards[card].suit, ev);
+                    if beast.pierce && l == lane && over > 0 {
+                        self.burn(foe, over, ev);
+                    }
+                    killed |= self.sides[foe].lanes[l].is_none();
+                } else if l == lane {
+                    self.burn(foe, blow, ev);
                 }
-                if self.sides[1 - side].lanes[lane].is_none() {
-                    self.fire(side, card, Some(lane), Trigger::Kill);
-                }
+            }
+            if killed {
+                self.fire(side, card, Some(lane), Trigger::Kill);
             }
             self.fire(side, card, Some(lane), Trigger::Strike);
             self.settle(ev);
@@ -373,14 +383,39 @@ impl State {
                     continue;
                 }
             }
+            let rules = || cards[card].rules.iter().filter(|r| r.on == on);
+            // Nothing of it holds: as if it hadn't gone off.
+            if !rules().any(|r| self.holds(side, r)) {
+                continue;
+            }
             self.fired += 1;
             if let (Some(lane), true) = (lane, on != Trigger::Play) {
                 ev.push(Event::Fire { side, card, lane, on });
             }
-            for rule in cards[card].rules.iter().filter(|r| r.on == on) {
-                self.run(side, rule.act, cards[card].suit, lane, ev);
+            for rule in rules() {
+                if self.holds(side, rule) {
+                    self.run(side, rule.act, cards[card].suit, lane, ev);
+                }
             }
         }
+    }
+
+    /// How hard a beast strikes now: its own attack, and what it has of a
+    /// supply; the beam not counted.
+    pub fn attack(&self, side: usize, lane: usize) -> i32 {
+        let Some(beast) = &self.sides[side].lanes[lane] else { return 0 };
+        let more = self.cards[beast.card].beast.map_or(0, |b| {
+            b.of.map_or(0, |suit| self.sides[side].supply[suit as usize] / b.per)
+        });
+        (beast.attack + more).clamp(0, MOST)
+    }
+
+    pub fn holds(&self, side: usize, rule: &Rule) -> bool {
+        rule.when.is_none_or(|w| {
+            let mine = self.sides[side].supply[w.suit as usize];
+            let than = w.foe.map_or(w.than.n, |suit| self.sides[1 - side].supply[suit as usize]);
+            if w.more { mine > than } else { mine < than }
+        })
     }
 
     fn amount(&self, side: usize, by: Amount) -> i32 {
@@ -442,7 +477,8 @@ impl State {
                 let n = self.amount(side, by);
                 for (s, lane) in self.beasts(side, to, lane) {
                     let Some(beast) = &mut self.sides[s].lanes[lane] else { continue };
-                    let attack = (beast.attack + n).clamp(0, MOST);
+                    let least = if self.cards[beast.card].beast.is_some_and(|b| b.of.is_some()) { -MOST } else { 0 };
+                    let attack = (beast.attack + n).clamp(least, MOST);
                     if attack != beast.attack {
                         beast.attack = attack;
                         ev.push(Event::Attack { side: s, lane, attack });
