@@ -50,6 +50,8 @@ pub struct Afloat {
     pub health: i32,
     /// Launched this turn: doesn't fight yet.
     pub fresh: bool,
+    /// A restless ghost has borne its one hit.
+    pub shaken: bool,
 }
 
 /// What a side has of the `while` rules in play, its own and the enemy's.
@@ -104,6 +106,8 @@ pub enum Event {
     Attack { side: usize, lane: usize, attack: i32 },
     /// A beast's health now; 0 or less: a ghost, above it again: alive.
     Health { side: usize, lane: usize, health: i32 },
+    /// A restless ghost hit, and still there.
+    Hold { side: usize, lane: usize },
     /// A ghost gone.
     Fade { side: usize, lane: usize },
     Sleep { side: usize, sleep: i32 },
@@ -146,7 +150,7 @@ struct Fired {
 impl State {
     /// Both with the game's own deck.
     pub fn stock(seed: u64) -> State {
-        let cards: Vec<Card> = deck().map(|(n, place)| stock(n, place)).collect();
+        let cards: Vec<Card> = deck().map(|(n, place, nature)| stock(n, place).with(nature)).collect();
         let deck: Vec<usize> = (0..cards.len()).collect();
         State::new(seed, Arc::new(cards), [deck.clone(), deck])
     }
@@ -326,7 +330,7 @@ impl State {
                 let me = &mut self.sides[side];
                 match (beast, lane) {
                     (Some(beast), Some(lane)) => {
-                        me.lanes[lane] = Some(Afloat { card: id, attack: beast.attack, health: beast.health, fresh: !beast.swift });
+                        me.lanes[lane] = Some(Afloat { card: id, attack: beast.attack, health: beast.health, fresh: !beast.swift, shaken: false });
                     }
                     _ => me.spent.push(id),
                 }
@@ -398,7 +402,7 @@ impl State {
                     continue;
                 }
                 if blow > 0 {
-                    self.fade(foe, l, ev);
+                    self.shake(foe, l, ev);
                 }
                 if l == lane {
                     self.wound(foe, blow, ev);
@@ -424,6 +428,17 @@ impl State {
         ev.push(Event::Moon { lane: self.moon, sweep: true });
     }
 
+    /// The ghost there, if there's one, is hit: gone, unless it's restless
+    /// and hasn't been hit yet.
+    fn shake(&mut self, side: usize, lane: usize, ev: &mut Vec<Event>) {
+        let Some(ghost) = self.sides[side].lanes[lane].as_mut().filter(|b| !b.alive()) else { return };
+        if self.cards[ghost.card].beast.is_some_and(|b| b.restless) && !std::mem::replace(&mut ghost.shaken, true) {
+            ev.push(Event::Hold { side, lane });
+        } else {
+            self.fade(side, lane, ev);
+        }
+    }
+
     /// The ghost there, if there's one, is gone.
     fn fade(&mut self, side: usize, lane: usize, ev: &mut Vec<Event>) {
         let place = &mut self.sides[side].lanes[lane];
@@ -438,7 +453,7 @@ impl State {
     /// A beast hit; how much of the blow was more than it took to kill it.
     fn hit(&mut self, side: usize, lane: usize, n: i32, from: Color, ev: &mut Vec<Event>) -> i32 {
         if n > 0 && self.living(side, lane).is_none() {
-            self.fade(side, lane, ev);
+            self.shake(side, lane, ev);
         }
         let Some(beast) = self.sides[side].lanes[lane].as_mut().filter(|b| b.alive()) else { return 0 };
         let card = &self.cards[beast.card];
@@ -449,6 +464,7 @@ impl State {
             return 0;
         }
         beast.health -= n;
+        beast.shaken = false;
         let (health, card) = (beast.health, beast.card);
         ev.push(Event::Health { side, lane, health });
         self.fire(side, card, Some(lane), if health > 0 { Trigger::Hurt } else { Trigger::Death });
@@ -646,6 +662,7 @@ impl State {
                 for (s, lane) in self.beasts(side, to, lane) {
                     let Some(beast) = self.sides[s].lanes[lane].as_mut().filter(|b| b.alive() && b.health <= n) else { continue };
                     beast.health = 0;
+                    beast.shaken = false;
                     let card = beast.card;
                     ev.push(Event::Health { side: s, lane, health: 0 });
                     self.fire(s, card, Some(lane), Trigger::Death);

@@ -48,7 +48,7 @@ fn strangers_meet_with_the_games_cards_only() {
     assert!(c["id"] != a["id"]);
 
     // Own cards: with a friend, not with a stranger.
-    let mut deck: Vec<Value> = cards::deck().map(|(n, p)| json!({"color": p.color, "slot": p.slot, "card": n})).collect();
+    let mut deck: Vec<Value> = cards::deck().map(|(n, p, _)| json!({"color": p.color, "slot": p.slot, "card": n})).collect();
     deck[0]["card"] = json!({"name": "x", "gender": "m", "rules": [{"on": "play", "do": "moon"}]});
     let (status, refused) = open(&json!({"any": true, "deck": deck}).to_string());
     assert!(status == 400 && refused["error"].as_str().unwrap().contains("картами игры"));
@@ -176,4 +176,28 @@ fn decks_are_checked_and_cards_take_their_place() {
     assert_eq!(v["cards"].as_array().unwrap().len(), 24);
     let eighth = &v["cards"][19];
     assert_eq!((eighth["color"].as_str(), eighth["cost"].as_i64(), eighth["beast"]["attack"].as_i64()), (Some("green"), Some(8), Some(9)));
+}
+
+#[test]
+fn traits_are_checked() {
+    let rooms = Rooms::default();
+    // The game's deck with its traits given anew: to so many of its first beasts.
+    let open = |natures: &[usize], signal: bool| {
+        let mut left = natures.iter();
+        let deck: Vec<Value> = cards::deck()
+            .map(|(n, p, _)| {
+                let b = STOCK[n].plan.beast;
+                let to = if signal { b.is_none() } else { b.is_some_and(|b| !b.swift && !b.pierce && !b.splash) };
+                json!({"color": p.color, "slot": p.slot, "card": n, "trait": to.then(|| left.next()).flatten()})
+            })
+            .collect();
+        assert!(left.next().is_none());
+        ask(&rooms, "POST", "/api/duel", None, &json!({"any": true, "deck": deck}).to_string()).0
+    };
+    assert_eq!(open(&[0, 1, 2, 3, 4, 7], false), 200);
+    assert_eq!(open(&[], false), 200);
+    assert_eq!(open(&[0, 1, 2, 3, 4, 5, 6], false), 400); // too many
+    assert_eq!(open(&[3, 3], false), 400); // twice
+    assert_eq!(open(&[99], false), 400);
+    assert_eq!(open(&[0], true), 400);
 }

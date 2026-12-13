@@ -177,6 +177,13 @@
 .duel .duel-cards .picked { box-shadow: 0 0 0 3px var(--light) }
 .duel-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 12px 10px }
 .duel .duel-cards .duel-plan { display: block; width: 100%; aspect-ratio: 5 / 6; padding: 0; border: 0 }
+.duel-traits { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0 }
+.duel-about .duel-traits p { grid-column: 1 / -1; margin: 0; color: var(--dim) }
+.duel .duel-cards .duel-traits button { display: grid; align-content: start; padding: 8px 10px; text-align: left; font-size: 14px }
+.duel-about .duel-traits b { font-size: 15px }
+.duel-traits small { color: var(--dim) }
+.duel .duel-cards .duel-traits button[aria-pressed=true] { color: var(--ink); background: var(--tone) }
+.duel-traits button[aria-pressed=true] b { color: inherit }
 .duel-used { margin: 4px 0; font-size: 14px; color: var(--dim) }
 .duel-shown { height: 226px }
 .duel-shown.big { width: 220px; height: 330px }

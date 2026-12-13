@@ -4,7 +4,7 @@ use crate::cards::{Beast, Gender, Hue, Num, When};
 
 /// The deck's cards as they were made here: numbers of the test's own.
 fn card(name: &str, beast: Option<Beast>, rules: Vec<Rule>) -> Card {
-    Card { name: name.into(), color: Color::Red, cost: 4, beast, rules, gender: Gender::M, art: None }
+    Card { name: name.into(), color: Color::Red, cost: 4, beast, rules, gender: Gender::M, art: None, nature: None }
 }
 
 fn id(s: &State, name: &str) -> usize {
@@ -163,11 +163,11 @@ fn own(cards: Vec<(Beast, Vec<Rule>)>) -> State {
 
 fn put(s: &mut State, side: usize, lane: usize, card: usize) {
     let b = s.cards[card].beast.unwrap();
-    s.sides[side].lanes[lane] = Some(Afloat { card, attack: b.attack, health: b.health, fresh: false });
+    s.sides[side].lanes[lane] = Some(Afloat { card, attack: b.attack, health: b.health, fresh: false, shaken: false });
 }
 
 const fn body(attack: i32, health: i32) -> Beast {
-    Beast { attack, of: None, per: 1, health, armor: 0, swift: false, pierce: false, splash: false }
+    Beast { attack, of: None, per: 1, health, armor: 0, swift: false, pierce: false, splash: false, restless: false }
 }
 
 #[test]
@@ -468,4 +468,20 @@ fn events_tell_all_that_a_log_needs() {
             }
         }
     }
+}
+
+#[test]
+fn a_restless_ghost_bears_one_hit() {
+    let mut s = own(vec![(body(4, 9), vec![]), (Beast { restless: true, ..body(1, 2) }, vec![])]);
+    put(&mut s, 0, 0, 0);
+    put(&mut s, 1, 0, 1);
+    let blow = |s: &mut State| {
+        s.moon = 3;
+        let ev = s.act(PASS).unwrap();
+        s.act(PASS).unwrap();
+        (ev.contains(&Event::Hold { side: 1, lane: 0 }), health(s, 1, 0), s.sides[1].sleep)
+    };
+    assert_eq!(blow(&mut s), (false, Some(-2), SLEEP)); // dead
+    assert_eq!(blow(&mut s), (true, Some(-2), SLEEP - 4)); // stays, but bars no way
+    assert_eq!(blow(&mut s), (false, None, SLEEP - 8));
 }

@@ -5,7 +5,8 @@
 //! the color, weak, middling or strong by the slot, is an emotion
 //! (`Mood`), that adds its own to whatever card is there. `Plan::at` makes
 //! of these the `Card` the rules of the game know. The game's own plans
-//! are `cards.json`, the emotions `moods.json`; the page makes a card's
+//! are `cards.json`, the emotions `moods.json`. A beast may have a `Trait`
+//! too (`traits.json`), the player's choice: `Card::with`. The page makes a card's
 //! words of it.
 
 use serde::{Deserialize, Serialize};
@@ -226,6 +227,9 @@ pub struct Beast {
     /// Strikes every enemy beast, not only the one across.
     #[serde(default)]
     pub splash: bool,
+    /// Its ghost bears the first hit.
+    #[serde(default)]
+    pub restless: bool,
 }
 
 /// A card in play: a plan at its slot.
@@ -240,6 +244,9 @@ pub struct Card {
     pub gender: Gender,
     /// Its picture, if it has one.
     pub art: Option<usize>,
+    /// One of `TRAITS`.
+    #[serde(rename = "trait")]
+    pub nature: Option<usize>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -294,6 +301,23 @@ pub struct Mood {
     pub signal: Vec<Rule>,
 }
 
+/// What a beast is like whatever it feels: the deck's player gives it, and
+/// it takes as it gives. Numbers and simple properties only.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(default)]
+#[derive(Default)]
+pub struct Trait {
+    pub names: [String; 4],
+    /// In hundredths of what the beast has; a change of 1 at least.
+    pub attack: i32,
+    pub health: i32,
+    pub armor: i32,
+    pub swift: bool,
+    pub pierce: bool,
+    pub splash: bool,
+    pub restless: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Place {
     pub color: Color,
@@ -307,10 +331,15 @@ pub struct Own {
     pub place: Option<Place>,
     #[serde(default)]
     pub art: Option<usize>,
+    /// Its trait in the game's deck.
+    #[serde(default, rename = "trait")]
+    pub nature: Option<usize>,
     #[serde(flatten)]
     pub plan: Plan,
 }
 
+/// Beasts of a deck that may have a trait, each another one.
+pub const NATURES: usize = 6;
 pub const RULES: usize = 6;
 pub const MOST: i32 = 99;
 pub const SLOTS: i32 = 12;
@@ -381,9 +410,11 @@ impl Plan {
                 swift: b.swift,
                 pierce: b.pierce,
                 splash: b.splash,
+                restless: false,
             }),
             rules: rules.collect(),
             art: None,
+            nature: None,
         }
     }
 
@@ -429,7 +460,34 @@ impl Plan {
     }
 }
 
+impl Trait {
+    /// A beast that is so already gets nothing for what it would lose.
+    pub fn fits(&self, plan: &Plan) -> bool {
+        plan.beast.is_some_and(|b| !(self.swift && b.swift || self.pierce && b.pierce || self.splash && b.splash))
+    }
+}
+
+/// `n` and so many hundredths of it.
+fn share(n: i32, part: i32) -> i32 {
+    n + part.signum() * (n * part / 100).abs().max(1)
+}
+
 impl Card {
+    /// With this trait, if it has any.
+    pub fn with(mut self, nature: Option<usize>) -> Card {
+        if let (Some(t), Some(b)) = (nature.map(|n| &TRAITS[n]), &mut self.beast) {
+            b.attack = share(b.attack, t.attack).clamp(if b.of.is_some() { -MOST } else { 0 }, MOST);
+            b.health = share(b.health, t.health).clamp(1, MOST);
+            b.armor = (b.armor + t.armor).clamp(0, MOST);
+            b.swift |= t.swift;
+            b.pierce |= t.pierce;
+            b.splash |= t.splash;
+            b.restless |= t.restless;
+            self.nature = nature;
+        }
+        self
+    }
+
     /// What a signal needs a lane for: an enemy there, one's own, the moon.
     pub fn aims(&self) -> [bool; 3] {
         let has = |f: &dyn Fn(Act) -> bool| self.rules.iter().any(|r| f(r.act));
@@ -448,14 +506,17 @@ pub static STOCK: LazyLock<Vec<Own>> =
 pub static MOODS: LazyLock<[[Mood; 3]; COLORS.len()]> =
     LazyLock::new(|| serde_json::from_str(include_str!("../moods.json")).expect("moods.json"));
 
+pub static TRAITS: LazyLock<Vec<Trait>> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../traits.json")).expect("traits.json"));
+
 /// The game's plan `n` in a place.
 pub fn stock(n: usize, place: Place) -> Card {
     Card { art: STOCK[n].art, ..STOCK[n].plan.at(place) }
 }
 
-/// The game's own deck: its plans that have a place.
-pub fn deck() -> impl Iterator<Item = (usize, Place)> {
-    STOCK.iter().enumerate().filter_map(|(n, own)| Some((n, own.place?)))
+/// The game's own deck: its plans that have a place, and their traits.
+pub fn deck() -> impl Iterator<Item = (usize, Place, Option<usize>)> {
+    STOCK.iter().enumerate().filter_map(|(n, own)| Some((n, own.place?, own.nature)))
 }
 
 #[cfg(test)]

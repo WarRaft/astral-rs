@@ -21,7 +21,7 @@ fn the_stock_and_the_moods_are_sound() {
     for own in STOCK.iter() {
         assert_eq!(own.plan.check(), Ok(()), "{}", own.plan.name);
     }
-    let places: Vec<Place> = deck().map(|(_, p)| p).collect();
+    let places: Vec<Place> = deck().map(|(_, p, _)| p).collect();
     assert_eq!(places.len(), 24);
     for (i, p) in places.iter().enumerate() {
         assert!(p.check() && !places[..i].contains(p), "{p:?}");
@@ -81,4 +81,28 @@ fn nonsense_is_refused_strength_is_not() {
         assert_eq!(plan(Some(body), vec![Rule { on, act, when: None }]).check().is_ok(), fine, "{on:?} {act:?}");
     }
     assert!(plan(None, vec![Rule { on: Trigger::While, act: might, when: None }]).check().is_err());
+}
+
+#[test]
+fn a_trait_gives_and_takes() {
+    let body = Body { attack: by(4, 0), health: num(10, 0), armor: num(0, 0), swift: true, pierce: false, splash: false };
+    let bare = plan(Some(body), vec![]).at(place(Color::Green, 1));
+    let seen = |n| bare.clone().with(Some(n)).beast.unwrap();
+    assert_eq!((seen(0).attack, seen(0).health), (3, 15));
+    assert_eq!((seen(1).attack, seen(1).health), (6, 8));
+    assert!(seen(5).restless && seen(7).splash);
+    // A change is of 1 at least; a signal has no trait.
+    assert_eq!([share(1, 50), share(1, -25), share(0, -25), share(3, 0)], [2, 0, -1, 3]);
+    assert_eq!(plan(None, vec![]).at(place(Color::Red, 1)).with(Some(0)).nature, None);
+    // Nothing for nothing: the swift already are refused swiftness.
+    let fits = |beast, n: usize| TRAITS[n].fits(&plan(beast, vec![]));
+    assert!(!fits(Some(body), 2) && fits(Some(body), 0) && !fits(None, 0));
+    for t in TRAITS.iter() {
+        assert!(t.names.iter().all(|n| !n.is_empty()) && (t.attack < 0 || t.health < 0), "{}", t.names[0]);
+    }
+    let natures: Vec<_> = deck().filter_map(|(n, _, t)| Some((n, t?))).collect();
+    assert_eq!(natures.len(), NATURES);
+    for (i, (n, t)) in natures.iter().enumerate() {
+        assert!(TRAITS[*t].fits(&STOCK[*n].plan) && natures[..i].iter().all(|(_, o)| o != t));
+    }
 }

@@ -6,7 +6,8 @@
 //! - `POST /api/duel` `{"bot": bool, "deck": [...]}`: a new duel,
 //!   `{id, token}`. A deck is 24 `{color, slot, card}`s: a card the game's by its
 //!   number or one's own plan whole, a place for one card only, a card
-//!   once in a pair of opposite colors; none: the game's deck. The machine plays the same deck.
+//!   once in a pair of opposite colors; `trait`, if it's a beast's, the number
+//!   of one, six different in a deck at most; none: the game's deck. The machine plays the same deck.
 //!   `"any": true` in place of `bot`: against whoever else asks so, in the
 //!   duel of one who waits or a new one; with the game's own cards only.
 //!   A duel by link takes any cards. A stranger has a minute for a move
@@ -23,7 +24,7 @@
 //! The last three need the seat's token, `X-Duel`.
 
 use crate::bot;
-use crate::cards::{self, MOODS, Place, Plan, SLOTS, STOCK, STRENGTHS, stock};
+use crate::cards::{self, MOODS, NATURES, Place, Plan, SLOTS, STOCK, STRENGTHS, TRAITS, stock};
 use crate::game::{Action, Event, SLEEP, LATE, OPPOSED, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -47,6 +48,8 @@ struct Entry {
     #[serde(flatten)]
     place: Place,
     card: Which,
+    #[serde(default, rename = "trait")]
+    nature: Option<usize>,
 }
 
 #[derive(Clone, PartialEq, Deserialize)]
@@ -78,7 +81,7 @@ fn read(body: &[u8]) -> Result<(Against, Vec<Entry>), Answer> {
         [] => Ask::default(),
         _ => serde_json::from_slice(body).map_err(|_| error(400, "Непонятная колода"))?,
     };
-    let ours = || cards::deck().map(|(n, place)| Entry { place, card: Which::Stock(n) }).collect();
+    let ours = || cards::deck().map(|(n, place, nature)| Entry { place, card: Which::Stock(n), nature }).collect();
     let deck = ask.deck.unwrap_or_else(ours);
     if !DECK.contains(&deck.len()) {
         return Err(error(400, "В колоде должно быть 24 карты"));
@@ -97,6 +100,22 @@ fn read(body: &[u8]) -> Result<(Against, Vec<Entry>), Answer> {
         let pair = [entry.place.color, entry.place.color.opposite()];
         if deck[..i].iter().any(|e| e.card == entry.card && pair.contains(&e.place.color)) {
             return Err(error(400, "Одна карта — один раз на пару цветов-антагонистов"));
+        }
+    }
+    let natures: Vec<_> = deck.iter().filter_map(|e| Some((e.nature?, &e.card))).collect();
+    if natures.len() > NATURES {
+        return Err(error(400, "Черт в колоде не больше шести"));
+    }
+    for (i, (n, card)) in natures.iter().enumerate() {
+        let plan = match card {
+            Which::Stock(n) => &STOCK[*n].plan,
+            Which::Own(plan) => plan,
+        };
+        if !TRAITS.get(*n).is_some_and(|t| t.fits(plan)) {
+            return Err(error(400, "Эта черта карте не подходит"));
+        }
+        if natures[..i].iter().any(|(other, _)| other == n) {
+            return Err(error(400, "Каждая черта в колоде одна"));
         }
     }
     let against = match ask {
@@ -119,7 +138,8 @@ fn deal(decks: [&[Entry]; 2]) -> State {
                 let card = match &entry.card {
                     Which::Stock(n) => stock(*n, entry.place),
                     Which::Own(plan) => plan.at(entry.place),
-                };
+                }
+                .with(entry.nature);
                 cards.iter().position(|c| *c == card).unwrap_or_else(|| {
                     cards.push(card);
                     cards.len() - 1
@@ -182,7 +202,7 @@ impl Rooms {
         };
         let after = r.query.split('&').find_map(|p| p.strip_prefix("after=")?.parse().ok()).unwrap_or(0);
         Some(match (r.method, parts.as_slice()) {
-            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "moods": *MOODS, "strengths": STRENGTHS, "slots": SLOTS, "opposed": OPPOSED, "sleep": SLEEP, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
+            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "moods": *MOODS, "strengths": STRENGTHS, "traits": *TRAITS, "natures": NATURES, "slots": SLOTS, "opposed": OPPOSED, "sleep": SLEEP, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
             ("POST", []) => self.open(r.body),
             ("POST", [id, "join"]) => self.join(id, r.body),
             ("GET", [id]) => self.seated(id, r.token, |room, seat| (200, room.view(seat, after))),

@@ -1,11 +1,11 @@
 import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, ON, DO, TO, at, may, face, mood, much, title, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, GENDERS, ON, DO, TO, at, may, face, mood, much, nature, natures, suits, title, words} from './duel-card.mjs'
 
 // The cards: the deck put together, one's own cards made. Kept in the
 // browser: `own` the plans by a key, `deck` what's in each place
-// ("red-3": "s0", the game's first, or "o<key>", one's own); none: the
-// game's deck.
+// ("red-3": "s0", the game's first, or "o<key>", one's own; "s0.2" with the
+// trait 2); none: the game's deck.
 
 const KEY = 'dream-deck'
 
@@ -48,14 +48,23 @@ function before() {
 }
 
 const keep = v => localStorage.setItem(KEY, JSON.stringify(v))
-const ours = rules => Object.fromEntries(rules.cards.flatMap((c, i) => c.place ? [[`${c.place.color}-${c.place.slot}`, `s${i}`]] : []))
+const ours = rules => Object.fromEntries(rules.cards.flatMap((c, i) => c.place ? [[`${c.place.color}-${c.place.slot}`, bear(`s${i}`, c.trait)]] : []))
+
+/** A key taken apart: the card's own, its trait's number or undefined. */
+const bare = key => key.split('.')[0]
+const trait = key => key.includes('.') ? Number(key.split('.')[1]) : undefined
+const bear = (key, n) => bare(key) + (n === undefined || n === null ? '' : `.${n}`)
 
 function plan(v, rules, key) {
+    key = bare(key)
     return key[0] === 'o' ? v.own[key.slice(1)] : rules.cards[Number(key.slice(1))]
 }
 
-/** What's in the places, less what's no more. */
-const slots = (v, rules) => Object.fromEntries(Object.entries(v.deck ?? ours(rules)).filter(([, key]) => plan(v, rules, key)))
+/** What's in the places, less what's no more: cards, and traits of cards changed since. */
+const slots = (v, rules) => Object.fromEntries(Object.entries(v.deck ?? ours(rules)).flatMap(([place, key]) => {
+    const card = plan(v, rules, key)
+    return card ? [[place, suits(card, trait(key)) ? key : bare(key)]] : []
+}))
 
 /** The deck as the server takes it. */
 export function deck(rules) {
@@ -63,7 +72,8 @@ export function deck(rules) {
     return Object.entries(slots(v, rules)).map(([place, key]) => ({
         color: place.split('-')[0],
         slot: Number(place.split('-')[1]),
-        card: key[0] === 's' ? Number(key.slice(1)) : v.own[key.slice(1)],
+        card: key[0] === 's' ? Number(bare(key).slice(1)) : plan(v, rules, key),
+        trait: trait(key),
     }))
 }
 
@@ -88,7 +98,8 @@ export function cardsPage(stage, rules, leave) {
     /** The pair of colors a card is in twice, if any: it may be once in one of the two. */
     function twice(deck) {
         const seen = new Set()
-        for (const [place, key] of Object.entries(deck)) {
+        for (const [place, whole] of Object.entries(deck)) {
+            const key = bare(whole)
             const c = place.split('-')[0]
             for (const one of [c, OPPOSITE[c]]) {
                 if (seen.has(`${one} ${key}`)) {
@@ -107,7 +118,7 @@ export function cardsPage(stage, rules, leave) {
         const total = Object.keys(now).length
         const spoilt = twice(now)
         const right = total >= least && total <= most && !spoilt
-        const used = key => Object.values(now).filter(k => k === key).length
+        const used = key => Object.values(now).filter(k => bare(k) === key).length
         const pick = (key, place = null) => {
             [picked, from] = picked === key && from === place ? [null, null] : [key, place]
             wrong = ''
@@ -140,7 +151,7 @@ export function cardsPage(stage, rules, leave) {
             return h(`button.duel-slot${ghost ? '.ghost' : ''}${from === place ? '.picked' : ''}`, {
                 type: 'button', disabled: !shown, 'aria-label': t('Место {n}', {n}),
                 onclick: () => picked && from !== place ? put(place) : pick(key, place),
-            }, shown ? face(at(plan(v, rules, shown), color, n)) : h('i', {}, n))
+            }, shown ? face(at(plan(v, rules, shown), color, n, trait(shown))) : h('i', {}, n))
         }
 
         const all = [
@@ -148,7 +159,7 @@ export function cardsPage(stage, rules, leave) {
             ...rules.cards.map((c, i) => [`s${i}`, c]),
         ]
         /** A card of no place yet: its own name; its numbers of the fourth slot. */
-        const bare = card => {
+        const plain = card => {
             const el = face(at(card, color, 4))
             el.querySelector('.duel-name').textContent = t(card.name)
             el.querySelector('.duel-cost').remove()
@@ -158,16 +169,40 @@ export function cardsPage(stage, rules, leave) {
             const n = used(key)
             return h('div', {},
                 h(`button.duel-plan${picked === key && !from ? '.picked' : ''}`, {type: 'button', onclick: () => pick(key)},
-                    bare(card)),
+                    plain(card)),
                 h('div.duel-used', {}, n ? t('мест: {n} из 3', {n}) : t('не в колоде')))
         }
 
         const card = picked && plan(v, rules, picked)
-        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом место. Цвет даёт ей чувство, номер — цену и силу. Одну карту можно поставить трижды: по разу на пару цветов-антагонистов.')))
+        /** The traits for the beast picked in its place: one of another beast's comes over from it. */
+        const traits = () => {
+            const has = trait(picked)
+            const given = Object.entries(now).filter(([, k]) => trait(k) !== undefined)
+            const give = n => {
+                const next = {...now}
+                for (const [p, k] of given) if (trait(k) === n) next[p] = bare(k)
+                const place = from
+                next[place] = bear(picked, n === has ? undefined : n)
+                set(next)
+                pick(next[place], place)
+            }
+            return h('div.duel-traits', {},
+                h('p', {}, t('Черта. В колоде их {n} из {most}, все разные.', {n: given.length, most: rules.natures})),
+                ...natures().map((one, n) => {
+                    const at = given.find(([p, k]) => p !== from && trait(k) === n)
+                    const full = given.length >= rules.natures && has === undefined && !at
+                    const fits = suits(card, n)
+                    return h('button', {type: 'button', 'aria-pressed': `${has === n}`, disabled: !fits || full, onclick: () => give(n)},
+                        h('b', {}, t(one.names[GENDERS.indexOf(card.gender)])), h('span', {}, nature(n)),
+                        h('small', {}, !fits ? t('уже умеет') : at ? t('сейчас: {name}. Перейдёт сюда', {name: t(plan(v, rules, at[1]).name)}) : full ? t('все {n} розданы', {n: rules.natures}) : ''))
+                }))
+        }
+        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом место. Цвет даёт ей чувство, номер — цену и силу. Выберите существо на его месте, чтобы дать ему черту. Одну карту можно поставить трижды: по разу на пару цветов-антагонистов.')))
             : h(`div.duel-about.${color}`, {},
-                h('b', {}, from ? title(at(card, from.split('-')[0], Number(from.split('-')[1]))) : t(card.name)),
+                h('b', {}, from ? title(at(card, from.split('-')[0], Number(from.split('-')[1]), trait(picked))) : t(card.name)),
                 ...lines(card).map(line => h('p', {}, line)),
-                ...(from ? [] : Object.entries(now)).filter(([p, k]) => k === picked && [color, OPPOSITE[color]].includes(p.split('-')[0])).map(([p]) =>
+                from && card.beast && traits(),
+                ...(from ? [] : Object.entries(now)).filter(([p, k]) => bare(k) === picked && [color, OPPOSITE[color]].includes(p.split('-')[0])).map(([p]) =>
                     h('p.duel-dim', {}, t('Уже стоит: {color}, место {n}. На пару цветов-антагонистов карта одна.', {color: t(COLOR[p.split('-')[0]]), n: p.split('-')[1]}))),
                 h('div.duel-buttons', {},
                     from && tool(t('Убрать с места'), () => {
@@ -175,9 +210,9 @@ export function cardsPage(stage, rules, leave) {
                         delete next[from]
                         set(next)
                     }),
-                    picked[0] === 'o' && tool(t('Изменить'), () => edit(picked.slice(1), structuredClone(card))),
+                    picked[0] === 'o' && tool(t('Изменить'), () => edit(bare(picked).slice(1), structuredClone(card))),
                     tool(t('Своя на основе'), () => {
-                        const {place: _, art: __, ...copy} = structuredClone(card)
+                        const {place: _, art: __, trait: ___, ...copy} = structuredClone(card)
                         edit(null, {...copy, name: `${card.name} 2`.slice(0, 40)})
                     }),
                     picked[0] === 'o' && tool(t('Удалить'), e => {
@@ -187,7 +222,7 @@ export function cardsPage(stage, rules, leave) {
                             e.target.textContent = t('Точно?')
                             return
                         }
-                        delete v.own[picked.slice(1)]
+                        delete v.own[bare(picked).slice(1)]
                         set(slots(v, rules))
                     })))
 

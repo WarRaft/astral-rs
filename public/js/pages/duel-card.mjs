@@ -22,11 +22,30 @@ export const learn = v => rules = v
 export const strength = slot => rules.strengths.findIndex(last => slot <= last)
 export const mood = (color, slot) => rules.moods[COLORS.indexOf(color)][strength(slot)]
 
-/** "Печальный кит"; a plan, nowhere yet, only "Кит". */
-export function title(card) {
+/** "Сильный печальный кит"; a plan, nowhere yet, only "Кит". `short`: less the
+ *  feeling, if there's a trait: the color says it. */
+export function title(card, short = false) {
     if (!card.color) return t(card.name)
-    const word = mood(card.color, card.cost).names[GENDERS.indexOf(card.gender)]
-    return `${t(word)} ${t(card.name).replace(/^./u, c => c.toLowerCase())}`
+    const [nature, feeling] = [natures()[card.trait], mood(card.color, card.cost)].map(w => w && t(w.names[GENDERS.indexOf(card.gender)]))
+    return [nature, !(short && nature) && feeling, t(card.name)].filter(Boolean).map((w, i) => i ? w.replace(/^./u, c => c.toLowerCase()) : w).join(' ')
+}
+
+/** What a beast is like whatever it feels (traits.json): the deck's player gives it. */
+export const natures = () => rules.traits
+/** As `Trait::fits`. */
+export const suits = ({beast: b}, n) => !!b && !!natures()[n] && !['swift', 'pierce', 'splash'].some(k => natures()[n][k] && b[k])
+
+/** What a trait gives and takes. */
+export function nature(n) {
+    const v = natures()[n]
+    const part = (name, x) => x && `${t(name)} ${x > 0 ? '+' : '−'}${Math.abs(x)}%`
+    const said = [
+        v.swift && t('атакует сразу'), v.pierce && t('лишний урон уходит в сон'), v.splash && t('бьёт всех врагов'),
+        v.restless && t('призрак выдерживает первый урон и остаётся'),
+        v.armor && `${t('броня')} +${v.armor}`, part('здоровье', v.health), part('урон', v.attack),
+    ].filter(Boolean)
+    // First what it gives.
+    return said.sort((a, b) => a.includes('−') - b.includes('−')).join(', ')
 }
 
 const hue = (h, own) => h === 'own' ? own : h === 'opposite' && own ? OPPOSITE[own] : h
@@ -34,9 +53,15 @@ const hue = (h, own) => h === 'own' ? own : h === 'opposite' && own ? OPPOSITE[o
 const MOST = 99
 const num = ({n, cost = 0} = {n: 0}, slot, least) => Math.min(MOST, Math.max(least, n + Math.trunc(cost * slot / 2)))
 
-export function at(plan, color, slot) {
+/** As `share` in src/cards.rs. */
+const share = (n, part) => n + Math.sign(part) * Math.max(1, Math.trunc(Math.abs(n * part) / 100))
+
+/** `n`: its trait there, if any. */
+export function at(plan, color, slot, n) {
     const b = plan.beast
     const m = mood(color, slot)
+    const v = b && natures()[n]
+    const bear = (x, part, least) => part ? Math.min(MOST, Math.max(least, share(x, part))) : x
     const grown = r => ({
         ...r,
         ...(r.by && {by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || ['might', 'supply', 'armor'].includes(r.do) ? -MOST : 0)}}),
@@ -47,11 +72,13 @@ export function at(plan, color, slot) {
         ...plan,
         color,
         cost: slot,
+        trait: v ? n : null,
         beast: b && {
             ...b,
-            attack: more(b.attack, m.attack, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1,
-            health: more(b.health, m.health, 1),
-            armor: more(b.armor, m.armor, 0),
+            ...(v && {swift: b.swift || v.swift, pierce: b.pierce || v.pierce, splash: b.splash || v.splash, restless: v.restless}),
+            attack: bear(more(b.attack, m.attack, b.attack.of ? -MOST : 0), v?.attack, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1,
+            health: bear(more(b.health, m.health, 1), v?.health, 1),
+            armor: more(b.armor, m.armor + (v?.armor ?? 0), 0),
         },
         rules: [...plan.rules ?? [], ...b ? m.beast : m.signal].map(grown),
     }
@@ -109,12 +136,14 @@ function act(r, own) {
 }
 
 /** What a card does, a line each. */
-export function words({beast: b, rules = [], color}) {
+export function words({beast: b, rules = [], color, trait: n}) {
+    const v = color && natures()[n]
     return [
-        b?.swift && t('Атакует сразу'),
+        v && `${t(v.names[0])}: ${nature(n)}`,
+        b?.swift && !v?.swift && t('Атакует сразу'),
         !!b?.armor && t('Броня {n}', {n: typeof b.armor === 'object' ? formula(b.armor) : b.armor}),
-        b?.pierce && t('Лишний урон уходит в сон'),
-        b?.splash && t('Сплэш: бьёт всех врагов'),
+        b?.pierce && !v?.pierce && t('Лишний урон уходит в сон'),
+        b?.splash && !v?.splash && t('Сплэш: бьёт всех врагов'),
         b?.of && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per}, false, color)}),
         ...rules.map(r => `${b ? `${t(ON[r.on])} → ` : ''}${act(r, color)}${r.if ? `, ${when(r.if, color)}` : ''}`),
     ].filter(Boolean)
@@ -145,7 +174,7 @@ export function face(card, afloat, supply, aura = {attack: 0, armor: 0}) {
         if (afloat?.health <= 0) el.append(h('b.duel-stats', {title: t('Здоровье призрака')}, `${afloat.health}`.replace('-', '−')))
         else el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply, card.color), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
     }
-    el.append(h('div.duel-name', {}, title(card)))
+    el.append(h('div.duel-name', {}, title(card, !!afloat)))
     if (!afloat) el.append(h('div.duel-words', {}, ...said.map(line => h('div', {}, line))))
     else if (afloat.health <= 0) el.classList.add('ghost')
     else if (afloat.fresh) el.classList.add('fresh')

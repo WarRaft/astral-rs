@@ -10,7 +10,7 @@ built.
   another). A second tab is a second player.
 - **Test:** `cargo test`. **Balance:** `cargo run --release --example balance`
   (the bot against itself: with the game's deck, then with decks by chance:
-  how often a side wins with a card, an emotion, a slot in its deck).
+  how often a side wins with a card, an emotion, a slot, a trait in its deck).
 
 ## Code
 
@@ -18,6 +18,9 @@ built.
   at the end (decks name them by place): make it in the editor, take its
   JSON.
 - `moods.json`: what each color adds at each of its three strengths.
+- `traits.json`: the traits; a deck names them by place, a new one goes at the
+  end. `attack` and `health` are percents of the beast's own at its slot,
+  its emotion's included (a change of 1 at least).
 - `src/cards.rs`: what a card is: numbers and rules (below); `Plan::at` a place,
   `Plan::check`.
 - `src/game.rs`: the rules: state + action → events. Deterministic by seed.
@@ -70,6 +73,9 @@ the lanes beside.
   (ghosts only).
 - The dead stay in their lane with a `health` of 0 or less: `death`; the
   card is spent only on `fade`.
+- A deck's entry is `{color, slot, card, trait}`: `trait` for beasts only, six
+  in a deck at most, each another one (`Card::with`). The page reckons the
+  same in `duel-card.mjs` (`at`): change both.
 - `"on": "while"` is no moment: the rule holds as long as the beast is in
   play. Its acts: `might` and `armor` (to beasts), `guard` (blows on one's
   sleep are weaker), `signal` (one's signals hit harder). Equal ones add
