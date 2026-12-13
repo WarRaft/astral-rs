@@ -1,7 +1,7 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
-import {SUITS, SUIT, ON, face} from './duel-card.mjs'
+import {SUITS, SUIT, ON, face, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
 
 // «Два маяка»: the duel's page. The server has the rules: it says which
@@ -80,17 +80,36 @@ function table(stage, rules, id, token, leave) {
     let picked = null // a place in the hand
     let busy = true
     let failed = ''
+    let about = null // the card told of under the table
 
-    const el = h('div.duel-table')
+    // A card under the pointer (or the keyboard's focus) is told of below.
+    const tell = e => {
+        const card = e.target.closest?.('.duel-card, .duel-held')
+        const told = card && (card.card ?? card.querySelector('.duel-card')?.card)
+        if (!told || told === about) return
+        about = told
+        el.querySelector('.duel-about')?.replaceWith(info())
+    }
+    const el = h('div.duel-table', {onpointerover: tell, onfocusin: tell})
     stage.replaceChildren(el)
 
     const ask = (path, options = {}) => api(`duel/${encodeURIComponent(id)}${path}?after=${view?.seen ?? 0}`, {...options, headers})
+
+    function info() {
+        if (!about) return h('div.duel-about', {}, h('p', {}, t('Наведите на карту, чтобы прочитать о ней.')))
+        const b = about.beast
+        return h(`div.duel-about.${about.suit}`, {},
+            h('b', {}, t(about.name)),
+            h('p', {}, [t(SUIT[about.suit]), t('цена {n}', {n: about.cost}),
+                b ? t('урон {a}, здоровье {b}', {a: b.attack, b: b.health}) : t('заклинание')].join(' · ')),
+            ...words(about).map(line => h('p', {}, line)))
+    }
 
     function keeper(i) {
         const s = view.sides[i]
         const mine = i === view.seat
         const turn = !view.waiting && view.winner === null && view.side === i
-        return h(`div.duel-keeper${turn ? '.turn' : ''}`, {'data-keeper': i},
+        return h(`div.duel-keeper.${mine ? 'me' : 'foe'}${turn ? '.turn' : ''}`, {'data-keeper': i},
             h('span.duel-who', {}, mine ? t('Вы') : view.bot ? t('Машина') : t('Соперник')),
             h('span.duel-flame', {title: t('Огонь маяка')},
                 h('i', {style: `width:${s.flame / rules.flame * 100}%`}), h('b', {}, s.flame)),
@@ -133,15 +152,16 @@ function table(stage, rules, id, token, leave) {
                 return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(a.card, cards[a.card], a))
             }
             return h(`button.duel-lane${view.beam === lane ? '.beam' : ''}${move ? '.aim' : ''}`,
-                {type: 'button', disabled: !move, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
-                berth(foe), berth(view.seat))
+                {type: 'button', 'aria-disabled': `${!move}`, tabindex: move ? 0 : -1, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
+                berth(view.seat), berth(foe))
         })
         const hand = view.hand.map((n, i) => {
             const can = !busy && plays(i).length > 0
             const card = face(n, cards[n])
             return h(`button.duel-held${picked === i ? '.picked' : ''}`, {
-                type: 'button', disabled: !can,
+                type: 'button', 'aria-disabled': `${!can}`,
                 onclick: () => {
+                    if (!can) return
                     const at_once = plays(i).find(m => m.lane === null)
                     if (picked === i && at_once) return act(at_once)
                     picked = picked === i ? null : i
@@ -150,12 +170,14 @@ function table(stage, rules, id, token, leave) {
             }, card)
         })
         el.replaceChildren(
-            keeper(foe),
-            h('div.duel-sea', {}, ...lanes),
-            keeper(view.seat),
+            h('div.duel-board', {},
+                keeper(view.seat),
+                h('div.duel-hand', {}, ...hand),
+                h('div.duel-sea', {}, ...lanes),
+                keeper(foe)),
             h('div.duel-hint', {role: 'status'}, h('span', {}, hint()), h('span', {}, t('Ход {n}', {n: view.turn})),
                 h('button', {type: 'button', onclick: leave}, view.winner === null ? t('Выйти') : t('Новая партия'))),
-            h('div.duel-hand', {}, ...hand))
+            info())
     }
 
     const at = (side, lane) => el.querySelector(`[data-berth="${side}-${lane}"]`)
@@ -195,7 +217,7 @@ function table(stage, rules, id, token, leave) {
             draw()
             await sleep(350)
         } else if (e.ev === 'fight') {
-            at(e.side, e.lane).classList.add(e.side === view.seat ? 'lunge-up' : 'lunge-down')
+            at(e.side, e.lane).classList.add(e.side === view.seat ? 'lunge-right' : 'lunge-left')
             await sleep(220)
         } else if (e.ev === 'fire') {
             const place = at(e.side, e.lane)

@@ -25,8 +25,8 @@ first.
   rules), `duel-art.mjs` the pictures (SVG, by the card's number; a card
   without one gets a sign made of its name), `public/css/duel.css`.
 - `public/js/dom.mjs`, `i18n.mjs`: stand-ins for the site's own.
-- `CARD.md`, `img/card/`: the 2016 prototype's card notes and pictures,
-  for reference; the game doesn't use them.
+- `CARD.md`: the 2016 prototype's card notes, for reference; the game
+  doesn't use them.
 
 ## Rules of a card
 

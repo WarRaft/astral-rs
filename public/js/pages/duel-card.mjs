@@ -45,6 +45,7 @@ export function face(id, card, afloat) {
     const said = words(card)
     const el = h(`div.duel-card.${card.suit}`, {title: [card.name, ...said].join('\n')})
     el.innerHTML = picture(id, card.suit, card.name)
+    el.card = card
     if (!afloat) el.append(h('b.duel-cost', {}, card.cost))
     if (b) {
         const now = afloat ?? b
