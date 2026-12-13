@@ -215,6 +215,9 @@ impl Rooms {
             since: Instant::now(),
             missed: [0; 2],
         };
+        if !room.waiting() {
+            room.events.push(room.state.start());
+        }
         room.reply();
         rooms.retain(|_, r| r.touched.elapsed() < IDLE);
         if rooms.len() >= MOST {
@@ -279,6 +282,7 @@ impl Room {
     fn seat(&mut self, id: &str, deck: &[Entry]) -> Answer {
         let token = hex::<16>();
         self.state = deal([&self.deck, deck]);
+        self.events.push(self.state.start());
         self.tokens[1] = Some(token.clone());
         self.touched = Instant::now();
         self.since = Instant::now();

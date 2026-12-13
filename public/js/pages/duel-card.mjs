@@ -68,7 +68,7 @@ export function formula({n, cost = 0}) {
     return n === 0 ? signed : cost < 0 ? `${n} − ${grown}` : `${grown} ${n < 0 ? '−' : '+'} ${Math.abs(n)}`
 }
 
-export const ON = {play: 'Влёт', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', fade: 'Забвение', while: 'Пока на поле'}
+export const ON = {play: 'Появление', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', fade: 'Забвение', while: 'Пока на поле'}
 export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', kill: 'Умерщвление', fade: 'Забвение', moon: 'Луна на эту линию',
     armor: 'Броня', guard: 'Защита сна', signal: 'Урон своих заклинаний',
 }

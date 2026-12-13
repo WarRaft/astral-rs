@@ -1,14 +1,13 @@
 # Чужой сон
 
 A browser duel: two dreamers in one dream, its creatures made of emotions,
-six colors, six lanes. Who wakes first has lost. An original game (its rules, cards and pictures
-its own), made to be a page of the site (`../website-rs`); tried here
-first.
+six colors, six lanes. An original game, made to be a page of the site
+(`../website-rs`); tried here first. How it's played, what's decided and
+what's to come: [GAMEPLAY.md](GAMEPLAY.md), in Russian. Here is how it's
+built.
 
 - **Run:** `cargo run --release` → http://127.0.0.1:3010 (`PORT` for
-  another). Against the machine, a stranger (the game's cards only, a minute for
-  a move) or a
-  friend by a link (any cards); a second tab is a second player.
+  another). A second tab is a second player.
 - **Test:** `cargo test`. **Balance:** `cargo run --release --example balance`
   (the bot against itself: with the game's deck, then with decks by chance:
   how often a side wins with a card, an emotion, a slot in its deck).
@@ -28,9 +27,10 @@ first.
 - `public/js/pages/duel.mjs` the page, `duel-cards.mjs` the deck and the
   card editor, `duel-card.mjs` a card's face and words (made of its
   rules), `duel-art.mjs` the pictures (SVG, by the card's `art`; a card
-  without one, as one's own are, gets a sign made of its name), `public/css/duel.css`.
+  without one, as one's own are, gets a sign made of its name),
+  `duel-log.mjs` the log, made of the events alone, from `start` on (a new
+  `Event` needs its words there too), `public/css/duel.css`.
 - `public/js/dom.mjs`, `i18n.mjs`: stand-ins for the site's own.
-- `CARD.md`: the mechanics still to do.
 
 ## Rules of a card
 
@@ -68,10 +68,8 @@ the lanes beside.
 - Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`,
   `kill` (the living of no more health than `by`, with no damage), `fade`
   (ghosts only).
-- The dead stay ghosts with the health the blow left them (0 or less):
-  that's `death`. Healed above 0, alive again. A hit on its place, a blow
-  through it (which goes on to the sleep) or a beast put there, and the
-  ghost is gone: `fade`; only then is its card spent.
+- The dead stay in their lane with a `health` of 0 or less: `death`; the
+  card is spent only on `fade`.
 - `"on": "while"` is no moment: the rule holds as long as the beast is in
   play. Its acts: `might` and `armor` (to beasts), `guard` (blows on one's
   sleep are weaker), `signal` (one's signals hit harder). Equal ones add
@@ -89,7 +87,7 @@ the server checks them. The machine plays the player's deck.
 1. `anothers-dream = { path = "../astral-rs", default-features = false }`.
 2. One `Rooms` in the server; `/api/duel…` handed to `Rooms::handle`
    (the seat's token is the header `X-Duel`).
-3. The four `pages/duel*.mjs` modules and `duel.css` copied as they are, a route
+3. The five `pages/duel*.mjs` modules and `duel.css` copied as they are, a route
    calling `duel(main)`; the texts' translations to `STRINGS`.
 
 Duels are in memory: a restart ends them. Seats are by token, not by the

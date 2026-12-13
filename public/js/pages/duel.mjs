@@ -3,6 +3,7 @@ import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
 import {COLORS, COLOR, FEELING, OPPOSITE, ON, face, learn, much, shield, title, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
+import {chronicle} from './duel-log.mjs'
 
 // «Чужой сон»: the duel's page. The server has the rules: it says which
 // moves there are and what happened; the page plays that back.
@@ -91,12 +92,13 @@ function table(stage, rules, id, token, leave) {
 
     // A card under the pointer (or the keyboard's focus) is told of below.
     const tell = e => {
-        const card = e.target.closest?.('.duel-card, .duel-held')
+        const card = e.target.closest?.('.duel-card, .duel-held, .duel-said')
         const told = card && (card.card ?? card.querySelector('.duel-card')?.card)
         if (!told || told === about) return
         about = told
         el.querySelector('.duel-about')?.replaceWith(info())
     }
+    const log = chronicle(rules.opposed)
     const el = h('div.duel-table', {onpointerover: tell, onfocusin: tell})
     stage.replaceChildren(el)
 
@@ -209,15 +211,17 @@ function table(stage, rules, id, token, leave) {
                 },
             }, card)
         })
+        const read = log.el.scrollTop // out of the page for a moment, it'd be back at its beginning
         el.replaceChildren(
             h('div.duel-board', {},
                 keeper(view.seat),
-                h('div.duel-hand', {}, ...hand),
+                h('div.duel-mid', {}, h('div.duel-hand', {}, ...hand), log.el),
                 h('div.duel-sea', {}, ...lanes),
                 keeper(foe)),
             h('div.duel-hint', {role: 'status'}, h('span', {}, hint()), clock(), h('span', {}, t('Ход {n}', {n: view.turn})),
                 h(`button${giving ? '.hurt' : ''}`, {type: 'button', onclick: quit}, view.winner !== null ? t('Новая партия') : giving ? t('Сдаться?') : t('Выйти'))),
             info())
+        log.el.scrollTop = read
     }
 
     const at = (side, lane) => el.querySelector(`[data-berth="${side}-${lane}"]`)
@@ -240,6 +244,7 @@ function table(stage, rules, id, token, leave) {
             await wait(250)
         } else if (e.ev === 'play') {
             const card = cards[e.card]
+            side.cards--
             side.supply[COLORS.indexOf(card.color)] -= card.cost
             if (card.beast) {
                 side.lanes[e.lane] = {card: e.card, attack: card.beast.attack, health: card.beast.health, fresh: !card.beast.swift}
@@ -252,6 +257,9 @@ function table(stage, rules, id, token, leave) {
                 await wait(1100)
                 el.querySelector('.duel-cast')?.remove()
             }
+        } else if (e.ev === 'draw') {
+            side.cards += e.n
+            draw()
         } else if (e.ev === 'stock') {
             side.supply[COLORS.indexOf(e.color)] += 2
             draw()
@@ -312,19 +320,23 @@ function table(stage, rules, id, token, leave) {
     /** What the server says now: the news played, then the view as it is. */
     async function take(next) {
         cards = next.cards ?? cards
+        if (next.cards) log.reset(next) // all from the beginning
         until = next.left === null ? null : Date.now() + next.left * 1000
         // Just come (or back after a reload), or the other just has: nothing to play back.
         if (view && !view.waiting) {
             busy = true
             picked = null
-            for (const e of next.events) {
+            for (const [i, e] of next.events.entries()) {
                 if (!el.isConnected) return
+                log.add(e, next.events[i + 1])
                 await play(e)
             }
-        }
+        } else next.events.forEach((e, i) => log.add(e, next.events[i + 1]))
+        const first = !view || view.waiting
         view = next
         busy = false
         draw()
+        if (first) log.el.scrollTop = log.el.scrollHeight
     }
 
     async function act(move) {

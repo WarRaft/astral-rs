@@ -89,10 +89,15 @@ pub enum Action {
 #[derive(Clone, PartialEq, Debug, Serialize)]
 #[serde(tag = "ev", rename_all = "lowercase")]
 pub enum Event {
+    /// What a duel begins with, the first turn's supplies got already; `side` goes first.
+    Start { side: usize, moon: usize, sleep: i32, supply: [[i32; COLORS.len()]; 2] },
     Turn { side: usize, turn: u32 },
+    /// Cards drawn: how many, not which.
+    Draw { side: usize, n: usize },
     Play { side: usize, card: usize, lane: Option<usize> },
     Stock { side: usize, color: Color },
-    Fight { side: usize, lane: usize },
+    /// `blow`: how hard, before the colors and the armor.
+    Fight { side: usize, lane: usize, blow: i32 },
     /// A card's trigger went off (not `play`: that's `Play`).
     Fire { side: usize, card: usize, lane: usize, on: Trigger },
     Supply { side: usize, supply: [i32; COLORS.len()] },
@@ -102,8 +107,13 @@ pub enum Event {
     /// A ghost gone.
     Fade { side: usize, lane: usize },
     Sleep { side: usize, sleep: i32 },
-    Moon { lane: usize },
+    /// `sweep`: by itself, not by a card.
+    Moon { lane: usize, sweep: bool },
     Auras { auras: [Auras; 2] },
+    /// The night runs out: the sleep melts by itself.
+    Late { side: usize },
+    /// Given up.
+    Leave { side: usize },
     Over { winner: usize },
 }
 
@@ -180,11 +190,16 @@ impl State {
         s
     }
 
+    /// The event a new duel begins with.
+    pub fn start(&self) -> Event {
+        Event::Start { side: self.side, moon: self.moon, sleep: SLEEP, supply: [self.sides[0].supply, self.sides[1].supply] }
+    }
+
     /// A side gives the duel up.
-    pub fn wake(&mut self, side: usize) -> [Event; 2] {
+    pub fn wake(&mut self, side: usize) -> [Event; 3] {
         self.sides[side].sleep = 0;
         self.winner = Some(1 - side);
-        [Event::Sleep { side, sleep: 0 }, Event::Over { winner: 1 - side }]
+        [Event::Leave { side }, Event::Sleep { side, sleep: 0 }, Event::Over { winner: 1 - side }]
     }
 
     /// splitmix64.
@@ -194,6 +209,16 @@ impl State {
         z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
         z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
         ((z ^ (z >> 31)) % n as u64) as usize
+    }
+
+    /// So many cards, as far as the hand and the deck let.
+    fn take(&mut self, side: usize, n: i32, ev: &mut Vec<Event>) {
+        let had = self.sides[side].hand.len();
+        (0..n.min(HAND as i32)).for_each(|_| self.draw(side));
+        let n = self.sides[side].hand.len() - had;
+        if n > 0 {
+            ev.push(Event::Draw { side, n });
+        }
     }
 
     /// The deck out: what's spent is shuffled into a new one.
@@ -328,7 +353,7 @@ impl State {
         for n in &mut self.sides[side].supply {
             *n = (*n + 1).min(MOST);
         }
-        self.draw(side);
+        self.take(side, 1, ev);
         self.glow(ev);
         for lane in 0..LANES {
             if let Some(beast) = self.living(side, lane) {
@@ -336,7 +361,8 @@ impl State {
             }
         }
         self.settle(ev);
-        if self.turn >= LATE {
+        if self.turn >= LATE && self.winner.is_none() {
+            ev.push(Event::Late { side });
             self.stir(side, 1 + (self.turn - LATE) as i32 / 4, ev);
         }
     }
@@ -354,7 +380,7 @@ impl State {
             let card = me.card;
             let Some(beast) = self.cards[card].beast else { continue };
             let blow = self.attack(side, lane) + if self.moon == lane { MOON } else { 0 };
-            ev.push(Event::Fight { side, lane });
+            ev.push(Event::Fight { side, lane, blow });
             let foe = 1 - side;
             // The one across first, or the sleep if there's none.
             let mut struck = vec![lane];
@@ -395,7 +421,7 @@ impl State {
             self.right = false;
         }
         self.moon = if self.right { self.moon + 1 } else { self.moon - 1 };
-        ev.push(Event::Moon { lane: self.moon });
+        ev.push(Event::Moon { lane: self.moon, sweep: true });
     }
 
     /// The ghost there, if there's one, is gone.
@@ -635,11 +661,11 @@ impl State {
                 }
                 ev.push(Event::Supply { side: whose, supply: self.sides[whose].supply });
             }
-            Act::Draw { by } => (0..self.amount(side, by, own).min(HAND as i32)).for_each(|_| self.draw(side)),
+            Act::Draw { by } => self.take(side, self.amount(side, by, own), ev),
             Act::Moon => {
                 if let Some(lane) = lane {
                     self.moon = lane;
-                    ev.push(Event::Moon { lane });
+                    ev.push(Event::Moon { lane, sweep: false });
                 }
             }
             // Only `While`: `glow`.

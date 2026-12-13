@@ -438,3 +438,34 @@ fn killed_unhurt_and_faded_at_once() {
     s.act(Action::Play { hand: 0, lane: None }).unwrap();
     assert_eq!((health(&s, 1, 0), health(&s, 1, 1)), (None, Some(12)));
 }
+
+#[test]
+fn events_tell_all_that_a_log_needs() {
+    // The supplies, the sleeps and the hands counted by events alone, as the page's log does.
+    for seed in 0..20 {
+        let mut s = State::stock(seed);
+        let Event::Start { side, supply: mut had, sleep, .. } = s.start() else { panic!() };
+        assert_eq!(side, s.side);
+        let (mut sleeps, mut hands) = ([sleep; 2], [s.sides[0].hand.len(), s.sides[1].hand.len()]);
+        while s.winner.is_none() {
+            let action = crate::bot::choose(&s);
+            for e in s.act(action).unwrap() {
+                match e {
+                    Event::Turn { side, .. } => had[side].iter_mut().for_each(|n| *n = (*n + 1).min(MOST)),
+                    Event::Draw { side, n } => hands[side] += n,
+                    Event::Play { side, card, .. } => {
+                        hands[side] -= 1;
+                        had[side][s.cards[card].color as usize] -= s.cards[card].cost;
+                    }
+                    Event::Stock { side, color } => had[side][color as usize] = (had[side][color as usize] + FILL).min(MOST),
+                    Event::Supply { side, supply } => had[side] = supply,
+                    Event::Sleep { side, sleep } => sleeps[side] = sleep,
+                    _ => {}
+                }
+            }
+            for side in 0..2 {
+                assert_eq!((had[side], sleeps[side], hands[side]), (s.sides[side].supply, s.sides[side].sleep, s.sides[side].hand.len()));
+            }
+        }
+    }
+}
