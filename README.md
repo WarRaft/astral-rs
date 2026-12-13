@@ -35,7 +35,8 @@ first.
 
 A card is made with neither price nor color (a plan). A place of the deck
 gives both: one of six colors and a slot, 1 to 12, one card in each; 24
-cards in a deck, the same card in three places at most.
+cards in a deck, the same card once in a color and not in the opposite one too, so three
+times at most.
 
 The slot is the price, and the card's numbers are `{"n": 2, "cost": 1}`:
 2 and half the price (`cost` counts halves).

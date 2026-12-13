@@ -52,7 +52,7 @@ fn decks_are_checked_and_cards_take_their_place() {
     let plan = |name: &str| json!({"name": name, "gender": "f", "beast": {"attack": {"n": 1, "cost": 2}, "health": {"n": 5}}, "rules": []});
     let entry = |color: &str, slot: usize, card: Value| json!({"color": color, "slot": slot, "card": card});
     let good: Vec<Value> = (0..24)
-        .map(|i| entry(["red", "green"][i / 12], i % 12 + 1, plan(&format!("{}", i / 3))))
+        .map(|i| entry(["red", "green"][i / 12], i % 12 + 1, plan(&i.to_string())))
         .collect();
     let open = |deck: &[Value]| ask(&rooms, "POST", "/api/duel", None, &json!({"bot": true, "deck": deck}).to_string());
     let with = |i: usize, e: Value| {
@@ -66,7 +66,14 @@ fn decks_are_checked_and_cards_take_their_place() {
     assert_eq!(with(0, entry("own", 1, plan("a"))), 400); // no color of a place
     assert_eq!(with(0, entry("red", 1, json!(999))), 400);
     assert_eq!(with(0, entry("red", 1, plan(""))), 400);
-    assert_eq!(with(0, entry("red", 1, plan("7"))), 400); // a fourth
+    assert_eq!(with(0, entry("red", 1, plan("7"))), 400); // twice in a color
+    assert_eq!(with(0, entry("red", 1, plan("17"))), 400); // with the opposite too
+    let mut thrice = good.clone();
+    thrice[0] = entry("blue", 1, plan("7"));
+    thrice[1] = entry("orange", 1, plan("7"));
+    assert_eq!(open(&thrice).0, 200); // a color of each pair
+    thrice[2] = entry("violet", 1, plan("7"));
+    assert_eq!(open(&thrice).0, 400);
     assert_eq!(with(0, entry("blue", 2, json!(0))), 200); // any card, any color
 
     let (status, made) = open(&good);

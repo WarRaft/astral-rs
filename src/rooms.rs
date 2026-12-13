@@ -5,8 +5,8 @@
 //! - `GET  /api/duel/cards`: the cards.
 //! - `POST /api/duel` `{"bot": bool, "deck": [...]}`: a new duel,
 //!   `{id, token}`. A deck is 24 `{color, slot, card}`s: a card the game's by its
-//!   number or one's own plan whole, a place for one card only, a card in
-//!   at most three; none: the game's deck. The machine plays the same deck.
+//!   number or one's own plan whole, a place for one card only, a card
+//!   once in a pair of opposite colors; none: the game's deck. The machine plays the same deck.
 //! - `POST /api/duel/<id>/join` `{"deck": [...]}`: the second seat, `{id, token}`.
 //! - `GET  /api/duel/<id>?after=<n>`: the duel as its seat sees it, and
 //!   the events after the n-th; from 0 also `cards`, all of the duel's
@@ -28,8 +28,6 @@ const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 1000;
 /// Cards in a deck.
 pub const DECK: std::ops::RangeInclusive<usize> = 24..=24;
-/// Places one card may have.
-pub const COPIES: usize = 3;
 
 #[derive(Clone, Deserialize)]
 struct Entry {
@@ -73,8 +71,10 @@ fn read(body: &[u8]) -> Result<(bool, Vec<Entry>), Answer> {
         if deck[..i].iter().any(|e| e.place == entry.place) {
             return Err(error(400, "На одном месте только одна карта"));
         }
-        if deck[..i].iter().filter(|e| e.card == entry.card).count() >= COPIES {
-            return Err(error(400, "Одна карта занимает не больше трёх мест"));
+        // Once in a color, and not with its opposite: thrice at most.
+        let pair = [entry.place.color, entry.place.color.opposite()];
+        if deck[..i].iter().any(|e| e.card == entry.card && pair.contains(&e.place.color)) {
+            return Err(error(400, "Одна карта — один раз на пару цветов-антагонистов"));
         }
     }
     Ok((ask.bot, deck))
@@ -149,7 +149,7 @@ impl Rooms {
         };
         let after = r.query.split('&').find_map(|p| p.strip_prefix("after=")?.parse().ok()).unwrap_or(0);
         Some(match (r.method, parts.as_slice()) {
-            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "moods": *MOODS, "strengths": STRENGTHS, "slots": SLOTS, "copies": COPIES, "opposed": OPPOSED, "sleep": SLEEP, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
+            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "moods": *MOODS, "strengths": STRENGTHS, "slots": SLOTS, "opposed": OPPOSED, "sleep": SLEEP, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
             ("POST", []) => self.open(r.body),
             ("POST", [id, "join"]) => self.join(id, r.body),
             ("GET", [id]) => self.seated(id, r.token, |room, seat| (200, room.view(seat, after))),

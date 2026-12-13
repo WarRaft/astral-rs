@@ -1,32 +1,32 @@
 [
   [
-    {"names": ["Сердитый", "Сердитая", "Сердитое", "Сердитые"], "attack": 1, "beast": [], "signal": [{"on": "play", "do": "hit", "to": "foe_sleep", "by": {"n": 1}}]},
-    {"names": ["Гневный", "Гневная", "Гневное", "Гневные"], "attack": 2, "beast": [], "signal": [{"on": "play", "do": "hit", "to": "foe_sleep", "by": {"n": 3}}]},
+    {"names": ["Сердитый", "Сердитая", "Сердитое", "Сердитые"], "attack": 1, "beast": [{"on": "strike", "do": "hit", "to": "aside", "by": {"n": 1}}], "signal": [{"on": "play", "do": "hit", "to": "foe_sleep", "by": {"n": 2}}]},
+    {"names": ["Гневный", "Гневная", "Гневное", "Гневные"], "attack": 1, "beast": [{"on": "strike", "do": "hit", "to": "aside", "by": {"n": 2}}], "signal": [{"on": "play", "do": "hit", "to": "foe_sleep", "by": {"n": 4}}]},
     {"names": ["Яростный", "Яростная", "Яростное", "Яростные"], "attack": 2, "beast": [{"on": "strike", "do": "hit", "to": "aside", "by": {"n": 3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "hit", "to": "foes", "by": {"n": 3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ],
   [
-    {"names": ["Тревожный", "Тревожная", "Тревожное", "Тревожные"], "beast": [{"on": "play", "do": "might", "to": "across", "by": {"n": -1}}], "signal": [{"on": "play", "do": "might", "to": "strongest", "by": {"n": -1}}]},
-    {"names": ["Испуганный", "Испуганная", "Испуганное", "Испуганные"], "beast": [{"on": "play", "do": "might", "to": "across", "by": {"n": -2}}, {"on": "play", "do": "might", "to": "aside", "by": {"n": -1}}], "signal": [{"on": "play", "do": "might", "to": "strongest", "by": {"n": -3}}]},
-    {"names": ["Ужасный", "Ужасная", "Ужасное", "Ужасные"], "beast": [{"on": "play", "do": "might", "to": "foes", "by": {"n": -2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "foes", "by": {"n": -2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
+    {"names": ["Тревожный", "Тревожная", "Тревожное", "Тревожные"], "beast": [{"on": "play", "do": "might", "to": "across", "by": {"n": -2}}], "signal": [{"on": "play", "do": "might", "to": "strongest", "by": {"n": -2}}]},
+    {"names": ["Испуганный", "Испуганная", "Испуганное", "Испуганные"], "beast": [{"on": "play", "do": "might", "to": "across", "by": {"n": -3}}, {"on": "play", "do": "might", "to": "aside", "by": {"n": -2}}], "signal": [{"on": "play", "do": "might", "to": "strongest", "by": {"n": -4}}]},
+    {"names": ["Ужасный", "Ужасная", "Ужасное", "Ужасные"], "beast": [{"on": "play", "do": "might", "to": "foes", "by": {"n": -3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "foes", "by": {"n": -3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ],
   [
-    {"names": ["Спокойный", "Спокойная", "Спокойное", "Спокойные"], "beast": [{"on": "play", "do": "might", "to": "near", "by": {"n": 1}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 1}}]},
-    {"names": ["Радостный", "Радостная", "Радостное", "Радостные"], "beast": [{"on": "play", "do": "might", "to": "near", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 1}}]},
-    {"names": ["Восторженный", "Восторженная", "Восторженное", "Восторженные"], "beast": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
+    {"names": ["Спокойный", "Спокойная", "Спокойное", "Спокойные"], "beast": [{"on": "play", "do": "might", "to": "near", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 1}}]},
+    {"names": ["Радостный", "Радостная", "Радостное", "Радостные"], "beast": [{"on": "play", "do": "might", "to": "near", "by": {"n": 3}}], "signal": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 2}}]},
+    {"names": ["Восторженный", "Восторженная", "Восторженное", "Восторженные"], "beast": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "might", "to": "allies", "by": {"n": 3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ],
   [
-    {"names": ["Грустный", "Грустная", "Грустное", "Грустные"], "beast": [{"on": "death", "do": "heal", "to": "my_sleep", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 1}}]},
-    {"names": ["Печальный", "Печальная", "Печальное", "Печальные"], "beast": [{"on": "death", "do": "heal", "to": "my_sleep", "by": {"n": 3}}, {"on": "death", "do": "draw", "by": {"n": 1}}], "signal": [{"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 3}}]},
+    {"names": ["Грустный", "Грустная", "Грустное", "Грустные"], "beast": [{"on": "death", "do": "draw", "by": {"n": 1}}], "signal": [{"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 3}}]},
+    {"names": ["Печальный", "Печальная", "Печальное", "Печальные"], "beast": [{"on": "death", "do": "draw", "by": {"n": 1}}, {"on": "death", "do": "heal", "to": "my_sleep", "by": {"n": 5}}], "signal": [{"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 5}}]},
     {"names": ["Скорбный", "Скорбная", "Скорбное", "Скорбные"], "beast": [{"on": "death", "do": "hit", "to": "foes", "by": {"n": 5}}, {"on": "death", "do": "draw", "by": {"n": 1}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 4}}, {"on": "play", "do": "draw", "by": {"n": 1}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ],
   [
-    {"names": ["Приветливый", "Приветливая", "Приветливое", "Приветливые"], "beast": [{"on": "turn", "do": "heal", "to": "near", "by": {"n": 1}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 2}}]},
-    {"names": ["Доверчивый", "Доверчивая", "Доверчивое", "Доверчивые"], "health": 2, "beast": [{"on": "turn", "do": "heal", "to": "near", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 4}}]},
-    {"names": ["Преданный", "Преданная", "Преданное", "Преданные"], "health": 3, "armor": 1, "beast": [{"on": "turn", "do": "heal", "to": "allies", "by": {"n": 2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 6}}, {"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 3}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
+    {"names": ["Приветливый", "Приветливая", "Приветливое", "Приветливые"], "health": 2, "beast": [{"on": "turn", "do": "heal", "to": "near", "by": {"n": 1}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 3}}]},
+    {"names": ["Доверчивый", "Доверчивая", "Доверчивое", "Доверчивые"], "health": 3, "beast": [{"on": "turn", "do": "heal", "to": "near", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 5}}]},
+    {"names": ["Преданный", "Преданная", "Преданное", "Преданные"], "health": 4, "armor": 1, "beast": [{"on": "turn", "do": "heal", "to": "allies", "by": {"n": 2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "heal", "to": "allies", "by": {"n": 6}}, {"on": "play", "do": "heal", "to": "my_sleep", "by": {"n": 4}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ],
   [
-    {"names": ["Скучный", "Скучная", "Скучное", "Скучные"], "beast": [{"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -1}}], "signal": [{"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -1}}]},
-    {"names": ["Брезгливый", "Брезгливая", "Брезгливое", "Брезгливые"], "beast": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -1}}], "signal": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -1}}]},
+    {"names": ["Скучный", "Скучная", "Скучное", "Скучные"], "beast": [{"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -2}}], "signal": [{"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -2}}]},
+    {"names": ["Брезгливый", "Брезгливая", "Брезгливое", "Брезгливые"], "beast": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -1}}, {"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -1}}], "signal": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -1}}, {"on": "play", "do": "supply", "foe": true, "color": "own", "by": {"n": -1}}]},
     {"names": ["Ненавидящий", "Ненавидящая", "Ненавидящее", "Ненавидящие"], "beast": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}], "signal": [{"on": "play", "do": "supply", "foe": true, "color": null, "by": {"n": -2}}, {"on": "play", "do": "supply", "foe": true, "color": "opposite", "by": {"n": 2}}]}
   ]
 ]

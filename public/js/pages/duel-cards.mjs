@@ -85,10 +85,28 @@ export function cardsPage(stage, rules, leave) {
         list()
     }
 
+    /** The pair of colors a card is in twice, if any: it may be once in one of the two. */
+    function twice(deck) {
+        const seen = new Set()
+        for (const [place, key] of Object.entries(deck)) {
+            const c = place.split('-')[0]
+            for (const one of [c, OPPOSITE[c]]) {
+                if (seen.has(`${one} ${key}`)) {
+                    return t('«{name}» уже есть в паре {a} — {b}. На пару цветов карта одна.', {
+                        name: t(plan(v, rules, key).name), a: t(COLOR[c]), b: t(COLOR[OPPOSITE[c]]),
+                    })
+                }
+            }
+            seen.add(`${c} ${key}`)
+        }
+        return ''
+    }
+
     function list() {
         const now = slots(v, rules)
         const total = Object.keys(now).length
-        const right = total >= least && total <= most
+        const spoilt = twice(now)
+        const right = total >= least && total <= most && !spoilt
         const used = key => Object.values(now).filter(k => k === key).length
         const pick = (key, place = null) => {
             [picked, from] = picked === key && from === place ? [null, null] : [key, place]
@@ -97,25 +115,28 @@ export function cardsPage(stage, rules, leave) {
         }
 
         /** The picked card into a slot; from a slot, the two change places. */
-        const put = place => {
-            if (!from && now[place] !== picked && used(picked) >= rules.copies) {
-                wrong = t('Одна карта занимает не больше {n} мест.', {n: rules.copies})
-                return list()
-            }
+        const placed = place => {
             const next = {...now}
             if (from) {
                 if (next[place]) next[from] = next[place]
                 else delete next[from]
             }
             next[place] = picked
+            return next
+        }
+        const put = place => {
+            const next = placed(place)
+            wrong = twice(next)
+            // A deck spoilt already may still be mended step by step.
+            if (wrong && !spoilt) return list()
             set(next)
         }
 
         const slot = n => {
             const place = `${color}-${n}`
             const key = now[place]
-            const ghost = !key && picked
-            const shown = key ?? picked
+            const ghost = !key && picked && !twice(placed(place))
+            const shown = key ?? (ghost ? picked : null)
             return h(`button.duel-slot${ghost ? '.ghost' : ''}${from === place ? '.picked' : ''}`, {
                 type: 'button', disabled: !shown, 'aria-label': t('Место {n}', {n}),
                 onclick: () => picked && from !== place ? put(place) : pick(key, place),
@@ -138,14 +159,16 @@ export function cardsPage(stage, rules, leave) {
             return h('div', {},
                 h(`button.duel-plan${picked === key && !from ? '.picked' : ''}`, {type: 'button', onclick: () => pick(key)},
                     bare(card)),
-                h('div.duel-used', {}, n ? t('мест: {n}', {n}) : t('не в колоде')))
+                h('div.duel-used', {}, n ? t('мест: {n} из 3', {n}) : t('не в колоде')))
         }
 
         const card = picked && plan(v, rules, picked)
-        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом место. Цвет даёт ей чувство, номер — цену и силу.')))
+        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом место. Цвет даёт ей чувство, номер — цену и силу. Одну карту можно поставить трижды: по разу на пару цветов-антагонистов.')))
             : h(`div.duel-about.${color}`, {},
                 h('b', {}, from ? title(at(card, from.split('-')[0], Number(from.split('-')[1]))) : t(card.name)),
                 ...lines(card).map(line => h('p', {}, line)),
+                ...(from ? [] : Object.entries(now)).filter(([p, k]) => k === picked && [color, OPPOSITE[color]].includes(p.split('-')[0])).map(([p]) =>
+                    h('p.duel-dim', {}, t('Уже стоит: {color}, место {n}. На пару цветов-антагонистов карта одна.', {color: t(COLOR[p.split('-')[0]]), n: p.split('-')[1]}))),
                 h('div.duel-buttons', {},
                     from && tool(t('Убрать с места'), () => {
                         const next = {...now}
@@ -197,7 +220,7 @@ export function cardsPage(stage, rules, leave) {
                     h('p', {}, h('b', {}, t(m.names[0])), ` ${first}–${last}. ${adds.join('; ')}`),
                     ...Array.from({length: last - first + 1}, (_, k) => slot(first + k)))
             })),
-            h('p.hurt', {role: 'alert'}, wrong),
+            h('p.hurt', {role: 'alert'}, wrong || spoilt),
             about,
             h('div.duel-buttons', {},
                 h('button.main', {type: 'button', onclick: () => edit(null, blank())}, t('Создать карту')),
