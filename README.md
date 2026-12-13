@@ -13,23 +13,43 @@ first.
 
 ## Code
 
-- `src/cards.rs`: the cards, data only; the page makes their words of it.
+- `cards.json`: the game's own cards. A new one goes at the end (decks
+  name them by place): make it in the editor, take its JSON.
+- `src/cards.rs`: what a card is: numbers and rules (below), `Card::check`.
 - `src/game.rs`: the rules: state + action → events. Deterministic by seed.
 - `src/bot.rs`: the machine: one move ahead, sees what a player sees.
 - `src/rooms.rs`: duels going on and the JSON API, without the HTTP.
 - `src/main.rs`: the local server only (the feature `server`).
-- `public/js/pages/duel.mjs`, `duel-art.mjs`, `public/css/duel.css`: the
-  page and the pictures (SVG, by the card's number).
+- `public/js/pages/duel.mjs` the page, `duel-cards.mjs` the deck and the
+  card editor, `duel-card.mjs` a card's face and words (made of its
+  rules), `duel-art.mjs` the pictures (SVG, by the card's number; a card
+  without one gets a sign made of its name), `public/css/duel.css`.
 - `public/js/dom.mjs`, `i18n.mjs`: stand-ins for the site's own.
-- `log/`, `img/card/`: the 2016 prototype's card list and pictures, for
-  reference; the game doesn't use them.
+- `CARD.md`, `img/card/`: the 2016 prototype's card notes and pictures,
+  for reference; the game doesn't use them.
+
+## Rules of a card
+
+`{"on": trigger, "do": act, "to": target, "by": {"n": 2, "of": "tide", "per": 3}}`:
+2, and 1 more for each 3 of the owner's Tide.
+
+- Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
+  has only `play`.
+- Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `beam`.
+- Triggers wait in one line, first come, first served: always the same
+  outcome. A chain is cut at 60, so a card that sets itself off can't
+  hang the server.
+- Any strength goes: only what means nothing is refused.
+
+One's own cards and deck are kept in the browser and sent with the duel;
+the server checks them. The machine plays the player's deck.
 
 ## Into the site
 
 1. `two-lighthouses = { path = "../astral-rs", default-features = false }`.
 2. One `Rooms` in the server; `/api/duel…` handed to `Rooms::handle`
    (the seat's token is the header `X-Duel`).
-3. The two `pages/` modules and `duel.css` copied as they are, a route
+3. The four `pages/duel*.mjs` modules and `duel.css` copied as they are, a route
    calling `duel(main)`; the texts' translations to `STRINGS`.
 
 Duels are in memory: a restart ends them. Seats are by token, not by the

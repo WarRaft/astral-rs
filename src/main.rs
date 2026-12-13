@@ -31,7 +31,7 @@ async fn answer(r: Request<Incoming>, rooms: Arc<Rooms>) -> Result<Response<Full
     let (head, body) = r.into_parts();
     let path = head.uri.path();
     let (status, kind, bytes) = if path.starts_with("/api/") {
-        let body = Limited::new(body, 4096).collect().await.map(|b| b.to_bytes()).unwrap_or_default();
+        let body = Limited::new(body, 64 * 1024).collect().await.map(|b| b.to_bytes()).unwrap_or_default();
         let (status, value) = rooms
             .handle(&rooms::Request {
                 method: head.method.as_str(),

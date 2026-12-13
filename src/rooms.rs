@@ -3,27 +3,87 @@
 //! in memory: a restart ends them.
 //!
 //! - `GET  /api/duel/cards`: the cards.
-//! - `POST /api/duel` `{"bot": bool}`: a new duel, `{id, token}`.
-//! - `POST /api/duel/<id>/join`: the second seat, `{id, token}`.
+//! - `POST /api/duel` `{"bot": bool, "deck": [...]}`: a new duel,
+//!   `{id, token}`. A deck is the game's cards by their place and one's
+//!   own whole, as many times as they're in it; none: one of each of the
+//!   game's. The machine plays the same deck.
+//! - `POST /api/duel/<id>/join` `{"deck": [...]}`: the second seat, `{id, token}`.
 //! - `GET  /api/duel/<id>?after=<n>`: the duel as its seat sees it, and
-//!   the events after the n-th.
+//!   the events after the n-th; from 0 also `cards`, all of the duel's
+//!   (both decks are open, hands are not).
 //! - `POST /api/duel/<id>/move?after=<n>` an `Action`: the same, after it.
 //!
 //! The last two need the seat's token, `X-Duel`.
 
 use crate::bot;
-use crate::cards::CARDS;
+use crate::cards::{Card, STOCK};
 use crate::game::{Action, Event, FLAME, LATE, State};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 1000;
+/// Cards in a deck.
+pub const DECK: std::ops::RangeInclusive<usize> = 10..=40;
+
+#[derive(Clone, Deserialize)]
+#[serde(untagged)]
+enum Entry {
+    Stock(usize),
+    Own(Card),
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Ask {
+    bot: bool,
+    deck: Option<Vec<Entry>>,
+}
+
+/// A request's body read, its deck sound.
+fn read(body: &[u8]) -> Result<(bool, Vec<Entry>), Answer> {
+    let ask: Ask = match body {
+        [] => Ask::default(),
+        _ => serde_json::from_slice(body).map_err(|_| error(400, "Непонятная колода"))?,
+    };
+    let deck = ask.deck.unwrap_or_else(|| (0..STOCK.len()).map(Entry::Stock).collect());
+    if !DECK.contains(&deck.len()) {
+        return Err(error(400, "В колоде должно быть от 10 до 40 карт"));
+    }
+    for entry in &deck {
+        match entry {
+            Entry::Stock(n) if *n >= STOCK.len() => return Err(error(400, "Нет такой карты")),
+            Entry::Own(card) => card.check().map_err(|e| error(400, e))?,
+            _ => {}
+        }
+    }
+    Ok((ask.bot, deck))
+}
+
+/// A duel of two decks: the game's cards first, then the players' own.
+fn deal(decks: [&[Entry]; 2]) -> State {
+    let mut cards = STOCK.to_vec();
+    let decks = decks.map(|deck| {
+        deck.iter()
+            .map(|entry| match entry {
+                Entry::Stock(n) => *n,
+                Entry::Own(card) => cards.iter().position(|c| c == card).unwrap_or_else(|| {
+                    cards.push(card.clone());
+                    cards.len() - 1
+                }),
+            })
+            .collect()
+    });
+    State::new(u64::from_le_bytes(random()), Arc::new(cards), decks)
+}
 
 struct Room {
     state: State,
+    /// The first seat's, till the second comes with its own.
+    deck: Vec<Entry>,
     events: Vec<Event>,
     /// None: nobody yet.
     tokens: [Option<String>; 2],
@@ -69,9 +129,9 @@ impl Rooms {
         };
         let after = r.query.split('&').find_map(|p| p.strip_prefix("after=")?.parse().ok()).unwrap_or(0);
         Some(match (r.method, parts.as_slice()) {
-            ("GET", ["cards"]) => (200, json!({ "cards": &CARDS[..], "flame": FLAME, "late": LATE })),
+            ("GET", ["cards"]) => (200, json!({ "cards": **STOCK, "flame": FLAME, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
             ("POST", []) => self.open(r.body),
-            ("POST", [id, "join"]) => self.join(id),
+            ("POST", [id, "join"]) => self.join(id, r.body),
             ("GET", [id]) => self.seated(id, r.token, |room, seat| (200, room.view(seat, after))),
             ("POST", [id, "move"]) => self.seated(id, r.token, |room, seat| room.act(seat, r.body, after)),
             _ => error(404, "Нет такого адреса"),
@@ -79,10 +139,14 @@ impl Rooms {
     }
 
     fn open(&self, body: &[u8]) -> Answer {
-        let bot = serde_json::from_slice::<Value>(body).is_ok_and(|v| v["bot"] == true);
+        let (bot, deck) = match read(body) {
+            Ok(ask) => ask,
+            Err(e) => return e,
+        };
         let (id, token) = (hex::<8>(), hex::<16>());
         let mut room = Room {
-            state: State::new(u64::from_le_bytes(random())),
+            state: deal([&deck, &deck]),
+            deck,
             events: vec![],
             tokens: [Some(token.clone()), None],
             bot,
@@ -98,13 +162,18 @@ impl Rooms {
         (200, json!({ "id": id, "token": token }))
     }
 
-    fn join(&self, id: &str) -> Answer {
+    fn join(&self, id: &str, body: &[u8]) -> Answer {
+        let deck = match read(body) {
+            Ok((_, deck)) => deck,
+            Err(e) => return e,
+        };
         let mut rooms = self.0.lock().unwrap();
         let Some(room) = rooms.get_mut(id) else { return error(404, "Партии нет или она закончилась") };
         if room.bot || room.tokens[1].is_some() {
             return error(409, "Оба места заняты");
         }
         let token = hex::<16>();
+        room.state = deal([&room.deck, &deck]);
         room.tokens[1] = Some(token.clone());
         room.touched = Instant::now();
         (200, json!({ "id": id, "token": token }))
@@ -156,6 +225,7 @@ impl Room {
         };
         let mine = s.side == seat && !self.waiting();
         json!({
+            "cards": (after == 0).then_some(&*s.cards),
             "seat": seat,
             "waiting": self.waiting(),
             "bot": self.bot,

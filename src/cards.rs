@@ -1,7 +1,9 @@
-//! The cards: data only. What they do is `game::State::run`; their words
-//! are made by the page from the same data, so the two never disagree.
+//! A card is data: its numbers, and rules "on a trigger, do this to that,
+//! so much". The ones that come with the game are `cards.json`, the same
+//! form the editor makes (`Card`); the page makes a card's words of it.
 
 use serde::{Deserialize, Serialize};
+use std::sync::{Arc, LazyLock};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -14,101 +16,162 @@ pub enum Suit {
 
 pub const SUITS: [Suit; 4] = [Suit::Light, Suit::Tide, Suit::Iron, Suit::Fog];
 
-/// One thing a card does, for its owner.
-#[derive(Clone, Copy, Debug, Serialize)]
-#[serde(tag = "op", content = "n", rename_all = "snake_case")]
-pub enum Op {
-    /// The enemy beast in the chosen lane is hit.
-    HitLane(i32),
-    /// Every enemy beast is hit.
-    HitFleet(i32),
-    HitLamp(i32),
-    HealLamp(i32),
-    /// Own beasts mended, up to what they were built with.
-    HealFleet(i32),
-    /// The enemy loses so much of each supply.
-    Drain(i32),
-    Draw(i32),
-    /// The beam turns to the chosen lane.
+/// When a rule goes off. A signal has only `Play`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Trigger {
+    Play,
+    /// Its owner's turn begins.
+    Turn,
+    /// It has struck, in the fight.
+    Strike,
+    /// Its strike killed.
+    Kill,
+    /// It lost health and lives.
+    Hurt,
+    Death,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// The beast itself; of a signal, one's own in the chosen lane.
+    Own,
+    /// The enemy in the same (the chosen) lane.
+    Across,
+    Allies,
+    Foes,
+    Everyone,
+    /// The enemy of most health; of equal ones the leftmost.
+    Strongest,
+    Weakest,
+    MyLamp,
+    FoeLamp,
+}
+
+impl Target {
+    fn lamp(self) -> bool {
+        matches!(self, Target::MyLamp | Target::FoeLamp)
+    }
+}
+
+/// So much: `n`, and one more for each `per` of its owner's `of`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Amount {
+    pub n: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub of: Option<Suit>,
+    #[serde(default = "one")]
+    pub per: i32,
+}
+
+fn one() -> i32 {
+    1
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub enum Act {
+    Hit { to: Target, by: Amount },
+    Heal { to: Target, by: Amount },
+    /// Attack up (or down).
+    Might { to: Target, by: Amount },
+    /// A supply (none named: each) up or down, one's own or the enemy's.
+    Supply { foe: bool, suit: Option<Suit>, by: Amount },
+    Draw { by: Amount },
+    /// The beam turns to this (the chosen) lane.
     Beam,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Rule {
+    pub on: Trigger,
+    #[serde(flatten)]
+    pub act: Act,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Beast {
     pub attack: i32,
     pub health: i32,
     /// Every hit on it is so much weaker.
+    #[serde(default)]
     pub armor: i32,
-    /// Fights the turn it's launched.
+    /// Fights the turn it's played.
+    #[serde(default)]
     pub swift: bool,
-    /// What's left of a blow that sinks a beast goes on to the lamp.
+    /// What's left of a blow that kills goes on to the lamp.
+    #[serde(default)]
     pub pierce: bool,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Card {
-    pub name: &'static str,
+    pub name: String,
     pub suit: Suit,
     pub cost: i32,
     /// None: a signal, done once and gone.
+    #[serde(default)]
     pub beast: Option<Beast>,
-    /// When played.
-    pub play: &'static [Op],
-    /// At the start of each of its owner's turns, while it floats.
-    pub each: &'static [Op],
+    #[serde(default)]
+    pub rules: Vec<Rule>,
 }
 
-const fn health(attack: i32, health: i32) -> Beast {
-    Beast { attack, health, armor: 0, swift: false, pierce: false }
-}
+pub const RULES: usize = 6;
+pub const MOST: i32 = 99;
 
-impl Beast {
-    const fn armor(self, armor: i32) -> Beast {
-        Beast { armor, ..self }
+impl Card {
+    /// What a signal needs a lane for: an enemy there, one's own, the beam.
+    pub fn aims(&self) -> [bool; 3] {
+        let has = |f: &dyn Fn(Act) -> bool| self.rules.iter().any(|r| f(r.act));
+        let to = |t: Target| {
+            has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } if to == t))
+        };
+        [to(Target::Across), to(Target::Own), has(&|a| a == Act::Beam)]
     }
-    const fn swift(self) -> Beast {
-        Beast { swift: true, ..self }
+
+    /// Whether it can be played at all. As strong as one likes: only what
+    /// means nothing, or would break the sums, is refused.
+    pub fn check(&self) -> Result<(), &'static str> {
+        let within = |n: i32, least: i32| (least..=MOST).contains(&n);
+        if self.name.trim().is_empty() || self.name.chars().count() > 40 {
+            return Err("Имя карты: от 1 до 40 знаков");
+        }
+        if !within(self.cost, 0) {
+            return Err("Цена: от 0 до 99");
+        }
+        match &self.beast {
+            Some(b) if !within(b.attack, 0) || !within(b.health, 1) || !within(b.armor, 0) => {
+                return Err("Урон и броня: от 0 до 99, здоровье: от 1 до 99");
+            }
+            None if self.rules.is_empty() => return Err("Заклинанию нужен хотя бы один навык"),
+            None if self.rules.iter().any(|r| r.on != Trigger::Play) => {
+                return Err("У заклинания бывает только розыгрыш");
+            }
+            _ => {}
+        }
+        if self.rules.len() > RULES {
+            return Err("Навыков не больше шести");
+        }
+        for rule in &self.rules {
+            let (by, least) = match rule.act {
+                Act::Might { to, .. } if to.lamp() => return Err("У маяка нет урона"),
+                Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Draw { by } => (by, 0),
+                Act::Might { by, .. } | Act::Supply { by, .. } => (by, -MOST),
+                Act::Beam => continue,
+            };
+            if !within(by.n, least) || !(1..=9).contains(&by.per) {
+                return Err("Величина навыка вне пределов");
+            }
+        }
+        Ok(())
     }
-    const fn pierce(self) -> Beast {
-        Beast { pierce: true, ..self }
-    }
 }
 
-const fn beast(name: &'static str, suit: Suit, cost: i32, beast: Beast, play: &'static [Op], each: &'static [Op]) -> Card {
-    Card { name, suit, cost, beast: Some(beast), play, each }
-}
+/// The game's own cards, by their place.
+pub static STOCK: LazyLock<Arc<Vec<Card>>> =
+    LazyLock::new(|| Arc::new(serde_json::from_str(include_str!("../cards.json")).expect("cards.json")));
 
-const fn signal(name: &'static str, suit: Suit, cost: i32, play: &'static [Op]) -> Card {
-    Card { name, suit, cost, beast: None, play, each: &[] }
-}
-
-use Op::*;
-use Suit::*;
-
-/// A card's number is its place here; each keeper's deck is one of each.
-pub static CARDS: [Card; 24] = [
-    signal("Искра", Light, 1, &[HitLane(4)]),
-    beast("Мотылёк-фонарщик", Light, 2, health(3, 5), &[Beam], &[]),
-    signal("Поворот линзы", Light, 3, &[Beam, HitLamp(4)]),
-    beast("Зеркальный олень", Light, 4, health(3, 8), &[], &[HitLamp(1)]),
-    signal("Белая вспышка", Light, 5, &[HitFleet(4)]),
-    beast("Солнечный кит", Light, 7, health(6, 16), &[HitFleet(2)], &[]),
-    signal("Утренняя роса", Tide, 1, &[HealLamp(6)]),
-    beast("Краб-знахарь", Tide, 2, health(1, 8), &[], &[HealLamp(1)]),
-    signal("Попутный прибой", Tide, 3, &[HealFleet(5), HealLamp(3)]),
-    beast("Старый морж", Tide, 4, health(3, 12), &[], &[]),
-    signal("Большой отлив", Tide, 5, &[Drain(1), HealLamp(8)]),
-    beast("Медуза-матерь", Tide, 7, health(5, 20), &[], &[HealFleet(2)]),
-    beast("Кованый ёж", Iron, 1, health(1, 5).armor(1), &[], &[]),
-    beast("Медный баран", Iron, 2, health(4, 4).pierce(), &[], &[]),
-    signal("Брошенный якорь", Iron, 3, &[HitLane(8)]),
-    beast("Клёпаный жук", Iron, 4, health(3, 9).armor(1), &[], &[]),
-    beast("Журавль-гарпун", Iron, 5, health(5, 9).pierce(), &[], &[]),
-    beast("Черепаха-крепость", Iron, 7, health(6, 14).armor(2), &[], &[]),
-    signal("Ложный огонь", Fog, 1, &[HitLamp(3)]),
-    beast("Туманный лис", Fog, 2, health(3, 3).swift(), &[], &[]),
-    signal("Контрабанда", Fog, 3, &[Draw(2), Drain(1)]),
-    beast("Сова без тени", Fog, 4, health(4, 7).swift(), &[], &[]),
-    beast("Хор угрей", Fog, 5, health(3, 10), &[], &[HitLamp(2)]),
-    beast("Спящий остров", Fog, 7, health(7, 12).swift(), &[], &[]),
-];
+#[cfg(test)]
+#[path = "cards.test.rs"]
+mod tests;

@@ -45,3 +45,20 @@ fn the_machine_answers_at_once() {
         assert_eq!(v["side"], 0);
     }
 }
+
+#[test]
+fn own_cards_are_played_bad_ones_refused() {
+    let rooms = Rooms::default();
+    let own = r#"{"name":"Имба","suit":"iron","cost":0,"beast":{"attack":99,"health":99,"swift":true},"rules":[{"on":"death","do":"hit","to":"foe_lamp","by":{"n":9}}]}"#;
+    let deck = |card: &str, n: usize| format!(r#"{{"bot":true,"deck":[{}]}}"#, vec![card; n].join(","));
+    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck(own, 9)).0, 400);
+    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck("999", 10)).0, 400);
+    assert_eq!(ask(&rooms, "POST", "/api/duel", None, &deck(&own.replace("\"health\":99", "\"health\":0"), 10)).0, 400);
+    let (status, made) = ask(&rooms, "POST", "/api/duel", None, &deck(own, 10));
+    assert_eq!(status, 200);
+    let path = format!("/api/duel/{}", made["id"].as_str().unwrap());
+    let (_, v) = ask(&rooms, "GET", &path, made["token"].as_str(), "");
+    // Kept once, whoever has it and however many.
+    assert_eq!(v["cards"].as_array().unwrap().len(), STOCK.len() + 1);
+    assert_eq!(v["hand"][0], STOCK.len());
+}

@@ -1,35 +1,11 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {defs, picture} from './duel-art.mjs'
+import {defs} from './duel-art.mjs'
+import {SUITS, SUIT, ON, face} from './duel-card.mjs'
+import {cardsPage, deck} from './duel-cards.mjs'
 
 // «Два маяка»: the duel's page. The server has the rules: it says which
 // moves there are and what happened; the page plays that back.
-
-const SUITS = ['light', 'tide', 'iron', 'fog']
-const SUIT = {light: 'Свет', tide: 'Прилив', iron: 'Железо', fog: 'Туман'}
-
-const PLAY = {
-    hit_lane: 'Наносит {n} урона существу напротив.',
-    hit_fleet: 'Наносит {n} урона всем существам врага.',
-    hit_lamp: 'Маяк врага теряет {n}.',
-    heal_lamp: 'Ваш маяк получает {n}.',
-    heal_fleet: 'Лечит ваших существ на {n}.',
-    drain: 'Враг теряет по {n} каждого запаса.',
-    draw: 'Возьмите карт: {n}.',
-    beam: 'Луч поворачивается на выбранную линию.',
-}
-
-function words(card) {
-    const say = ops => ops.map(o => t(PLAY[o.op], {n: o.n}))
-    const b = card.beast
-    return [
-        b?.swift && t('Атакует сразу.'),
-        b?.armor && t('Броня {n}.', {n: b.armor}),
-        b?.pierce && t('Лишний урон уходит в маяк.'),
-        ...say(card.play),
-        card.each.length && t('Каждый ваш ход:') + ' ' + say(card.each).join(' '),
-    ].filter(Boolean).join(' ')
-}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -63,7 +39,7 @@ export async function duel(main) {
     }
     const open = async bot => {
         try {
-            enter(await api('duel', {method: 'POST', body: JSON.stringify({bot})}))
+            enter(await api('duel', {method: 'POST', body: JSON.stringify({bot, deck: deck(rules)})}))
         } catch (e) {
             say(e.message)
         }
@@ -76,7 +52,9 @@ export async function duel(main) {
             h('p', {}, t('Два смотрителя делят один пролив. Погасите чужой маяк раньше, чем погаснет ваш.')),
             h('div.duel-buttons', {},
                 h('button.main', {onclick: () => open(true)}, t('Играть с машиной')),
-                h('button', {onclick: () => open(false)}, t('Играть вдвоём'))),
+                h('button', {onclick: () => open(false)}, t('Играть вдвоём')),
+                h('button', {onclick: () => cardsPage(stage, rules, start)}, t('Карты и колода'))),
+            h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же.', {n: deck(rules).length})),
             h('ul', {},
                 h('li', {}, t('За ход одно действие: сыграть карту или пополнить один запас на 2. Потом ваши существа атакуют.')),
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт маяк. Новое существо ждёт один ход.')),
@@ -89,14 +67,14 @@ export async function duel(main) {
     const token = sessionStorage.getItem(`duel-${id}`)
     if (token) return table(stage, rules, id, token, start)
     try {
-        enter(await api(`duel/${encodeURIComponent(id)}/join`, {method: 'POST'}))
+        enter(await api(`duel/${encodeURIComponent(id)}/join`, {method: 'POST', body: JSON.stringify({deck: deck(rules)})}))
     } catch (e) {
         say(e.message)
     }
 }
 
 function table(stage, rules, id, token, leave) {
-    const {cards} = rules
+    let cards = rules.cards // the duel's: the players' own too
     const headers = {'X-Duel': token}
     let view = null // what's drawn
     let picked = null // a place in the hand
@@ -107,20 +85,6 @@ function table(stage, rules, id, token, leave) {
     stage.replaceChildren(el)
 
     const ask = (path, options = {}) => api(`duel/${encodeURIComponent(id)}${path}?after=${view?.seen ?? 0}`, {...options, headers})
-
-    /** A card's face, in the hand or (afloat: its health now) in a lane. */
-    function face(n, afloat) {
-        const card = cards[n]
-        const b = card.beast
-        const el = h(`div.duel-card.${card.suit}`, {title: `${t(card.name)}. ${words(card)}`})
-        el.innerHTML = picture(n, card.suit)
-        if (!afloat) el.append(h('b.duel-cost', {}, card.cost))
-        if (b) el.append(h('b.duel-stats', {}, `${b.attack}–`, h('span', {class: afloat && afloat.health < b.health ? 'hurt' : ''}, afloat?.health ?? b.health)))
-        el.append(h('div.duel-name', {}, t(card.name)))
-        if (!afloat) el.append(h('div.duel-words', {}, words(card)))
-        else if (afloat.fresh) el.classList.add('fresh')
-        return el
-    }
 
     function keeper(i) {
         const s = view.sides[i]
@@ -166,7 +130,7 @@ function table(stage, rules, id, token, leave) {
             const move = aims.find(m => m.lane === lane)
             const berth = i => {
                 const a = view.sides[i].lanes[lane]
-                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(a.card, a))
+                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(a.card, cards[a.card], a))
             }
             return h(`button.duel-lane${view.beam === lane ? '.beam' : ''}${move ? '.aim' : ''}`,
                 {type: 'button', disabled: !move, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
@@ -174,7 +138,7 @@ function table(stage, rules, id, token, leave) {
         })
         const hand = view.hand.map((n, i) => {
             const can = !busy && plays(i).length > 0
-            const card = face(n)
+            const card = face(n, cards[n])
             return h(`button.duel-held${picked === i ? '.picked' : ''}`, {
                 type: 'button', disabled: !can,
                 onclick: () => {
@@ -209,20 +173,20 @@ function table(stage, rules, id, token, leave) {
         const side = view.sides[e.side]
         if (e.ev === 'turn') {
             Object.assign(view, {side: e.side, turn: e.turn})
-            side.supply = side.supply.map(n => n + 1)
+            side.supply = side.supply.map(n => Math.min(n + 1, 99))
             draw()
             await sleep(250)
         } else if (e.ev === 'play') {
             const card = cards[e.card]
             side.supply[SUITS.indexOf(card.suit)] -= card.cost
             if (card.beast) {
-                side.lanes[e.lane] = {card: e.card, health: card.beast.health, fresh: !card.beast.swift}
+                side.lanes[e.lane] = {card: e.card, attack: card.beast.attack, health: card.beast.health, fresh: !card.beast.swift}
                 draw()
                 at(e.side, e.lane).classList.add('arrive')
                 await sleep(500)
             } else {
                 draw()
-                el.querySelector('.duel-sea').append(h('div.duel-cast', {}, face(e.card)))
+                el.querySelector('.duel-sea').append(h('div.duel-cast', {}, face(e.card, cards[e.card])))
                 await sleep(1100)
                 el.querySelector('.duel-cast')?.remove()
             }
@@ -233,6 +197,22 @@ function table(stage, rules, id, token, leave) {
         } else if (e.ev === 'fight') {
             at(e.side, e.lane).classList.add(e.side === view.seat ? 'lunge-up' : 'lunge-down')
             await sleep(220)
+        } else if (e.ev === 'fire') {
+            const place = at(e.side, e.lane)
+            place.append(h('span.duel-fired', {}, t(ON[e.on])))
+            place.classList.add('fired')
+            await sleep(380)
+        } else if (e.ev === 'supply') {
+            side.supply = e.supply
+            draw()
+            await sleep(250)
+        } else if (e.ev === 'attack') {
+            const beast = side.lanes[e.lane]
+            const n = e.attack - beast.attack
+            beast.attack = e.attack
+            draw()
+            pop(at(e.side, e.lane), n)
+            await sleep(350)
         } else if (e.ev === 'health') {
             const beast = side.lanes[e.lane]
             const n = e.health - beast.health
@@ -258,6 +238,7 @@ function table(stage, rules, id, token, leave) {
 
     /** What the server says now: the news played, then the view as it is. */
     async function take(next) {
+        cards = next.cards ?? cards
         // Just come (or back after a reload), or the other just has: nothing to play back.
         if (view && !view.waiting) {
             busy = true

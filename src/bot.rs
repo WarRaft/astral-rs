@@ -1,8 +1,9 @@
 //! The machine keeper: tries each move it may make and takes the one that
 //! leaves it best off. It looks only at what a player would see: not the
-//! other's hand, nor what either draws.
+//! other's hand, nor what either draws. Cards it's never seen are judged by
+//! their rules.
 
-use crate::cards::{CARDS, Op};
+use crate::cards::{Act, Amount, Rule, Target, Trigger};
 use crate::game::{Action, BEAM, LANES, State};
 
 pub fn choose(state: &State) -> Action {
@@ -35,17 +36,44 @@ fn half(s: &State, side: usize) -> f64 {
     v += me.supply.iter().map(|&n| (n as f64).min(8.0) * 0.7).sum::<f64>();
     for lane in 0..LANES {
         let Some(beast) = &me.lanes[lane] else { continue };
-        let Some(built) = CARDS[beast.card].beast else { continue };
-        let attack = (built.attack + if s.beam == lane { BEAM } else { 0 }) as f64;
+        let Some(built) = s.cards[beast.card].beast else { continue };
+        let attack = (beast.attack + if s.beam == lane { BEAM } else { 0 }) as f64;
         // A beast is worth the blows it'll live to strike.
         v += attack * 1.1 + beast.health as f64 * 0.45 + built.armor as f64 * 1.5;
-        v += CARDS[beast.card].each.iter().map(|op| match op {
-            Op::HitLamp(n) | Op::HealLamp(n) | Op::HealFleet(n) => *n as f64 * 1.5,
-            _ => 0.0,
-        }).sum::<f64>();
+        v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r)).sum::<f64>();
         if s.sides[1 - side].lanes[lane].is_none() {
             v += attack * 0.8;
         }
     }
     v
+}
+
+/// What a rule of a beast in play may yet do for its owner, roughly.
+fn promise(s: &State, side: usize, rule: &Rule) -> f64 {
+    let often = match rule.on {
+        Trigger::Play => return 0.0,
+        Trigger::Turn => 1.5,
+        Trigger::Strike => 1.2,
+        Trigger::Hurt => 0.8,
+        Trigger::Kill | Trigger::Death => 0.6,
+    };
+    let much = |by: Amount| {
+        (by.n + by.of.map_or(0, |suit| s.sides[side].supply[suit as usize] / by.per)).clamp(-20, 20) as f64
+    };
+    // How many it reaches, and whose: a harm to a foe is a good.
+    let reach = |to: Target| match to {
+        Target::Own => -0.5,
+        Target::MyLamp => -1.0,
+        Target::Allies => -1.0,
+        Target::Everyone => 0.0,
+        Target::Across | Target::Strongest | Target::Weakest => 0.5,
+        Target::Foes | Target::FoeLamp => 1.0,
+    };
+    often * match rule.act {
+        Act::Hit { to, by } => much(by) * reach(to),
+        Act::Heal { to, by } | Act::Might { to, by } => -much(by) * reach(to),
+        Act::Supply { foe, suit, by } => much(by) * if foe { -0.6 } else { 0.6 } * if suit.is_none() { 2.0 } else { 1.0 },
+        Act::Draw { by } => much(by),
+        Act::Beam => 0.5,
+    }
 }

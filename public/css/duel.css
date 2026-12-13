@@ -102,3 +102,43 @@
 @media (prefers-reduced-motion: reduce) {
     .duel * { animation: none !important; transition: none !important }
 }
+
+/* The cards and the editor. */
+.duel-dim { color: var(--dim) }
+.duel .hurt { color: #ff9c8a }
+.duel .grown { color: #8fe0a8 }
+.duel-fired { position: absolute; z-index: 4; left: 0; right: 0; bottom: -6px; text-align: center; font-size: 13px; font-weight: 600; color: var(--ink); background: var(--light); border-radius: 4px }
+.fired .duel-card { box-shadow: 0 0 0 3px var(--light) }
+.duel h2 { margin: 0; font: 600 28px/1.2 Georgia, 'Times New Roman', serif }
+.duel h3 { margin: 24px 0 10px; font-size: 17px }
+.duel-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; position: sticky; top: 0; z-index: 5; padding: 8px 0; background: var(--ink) }
+.duel-top span { flex: 1 }
+.duel .duel-cards button, .duel .duel-editor button { padding: 6px 12px; border: 1px solid #93abb688; border-radius: 6px }
+.duel .duel-cards button:not(:disabled):hover, .duel .duel-editor button:hover { border-color: var(--foam) }
+.duel .duel-cards button:disabled { opacity: .35 }
+.duel .duel-cards button.main, .duel .duel-editor button.main { color: var(--ink); background: var(--light); border-color: var(--light); font-weight: 600 }
+.duel .duel-cards button.sure { color: #fff; background: #b3341f }
+.duel-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 12px }
+.duel-shown { height: 226px }
+.duel-shown.big { width: 220px; height: 330px }
+.duel-shown.big .duel-words { font-size: 14px }
+.duel-pick.out .duel-shown { opacity: .45 }
+.duel-many { display: flex; align-items: center; justify-content: space-between; margin: 6px 0 }
+.duel-tools { display: flex; flex-wrap: wrap; gap: 6px; font-size: 14px }
+.duel-editor { display: grid; grid-template-columns: 1fr 260px; gap: 28px }
+.duel-fields, .duel-editor fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 12px }
+.duel-fields { margin-top: 16px }
+.duel-editor fieldset { margin: 0 0 10px; padding: 12px; border: 0; border-radius: 6px; background: var(--sea) }
+.duel-editor label span { display: block; margin-bottom: 3px; font-size: 14px; color: var(--dim) }
+.duel-editor input:not([type=checkbox]), .duel-editor select, .duel-editor textarea { font: inherit; padding: 6px 8px; color: var(--foam); background: #0b1420; border: 1px solid #93abb688; border-radius: 5px }
+.duel-editor input[type=number] { width: 76px }
+.duel-editor input[type=checkbox] { width: 22px; height: 22px; margin: 6px 0; accent-color: var(--light) }
+.duel-editor input:invalid { border-color: #ff9c8a }
+.duel-editor textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace }
+.duel-side label { display: block; margin: 16px 0 8px }
+
+@media (max-width: 760px) {
+    .duel-editor { grid-template-columns: 1fr }
+    .duel-side { grid-row: 1 }
+    .duel-shown.big { width: 160px; height: 240px }
+}

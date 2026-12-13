@@ -59,5 +59,18 @@ export const defs = () => `<svg width="0" height="0" style="position:absolute" a
     `<radialGradient id="duel-${k}" cx=".5" cy=".42" r=".8"><stop offset="0" stop-color="${c}" stop-opacity=".85"/><stop offset=".4" stop-color="${b}"/><stop offset="1" stop-color="${a}"/></radialGradient>`).join('')}
 <radialGradient id="duel-shade" cx=".5" cy=".45" r=".75"><stop offset=".55" stop-opacity="0"/><stop offset="1" stop-opacity=".6"/></radialGradient></defs></svg>`
 
-/** A card's picture. */
-export const picture = (id, suit) => `<svg class="duel-art" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="120" fill="url(#duel-${suit})"/>${figures[id]?.() ?? ''}<rect width="120" height="120" fill="url(#duel-shade)"/></svg>`
+/** A card with no picture of its own: a sign made of its name, always the same. */
+function sign(name) {
+    let x = 2166136261
+    for (const c of name) x = Math.imul(x ^ c.codePointAt(0), 16777619) >>> 0
+    const next = n => {
+        x = Math.imul(x ^ x >>> 15, 2246822519) + 1 >>> 0
+        return (x >>> 8) % n
+    }
+    const arms = 3 + next(6), long = 30 + next(16), wide = 6 + next(14), bend = next(24) - 12
+    const arm = Array.from({length: arms}, (_, i) => `<path transform="rotate(${i * 360 / arms} 60 60)" d="M60 60Q${60 - wide + bend} ${60 - long / 2} 60 ${60 - long}Q${60 + wide + bend} ${60 - long / 2} 60 60z"/>`).join('')
+    return `<g fill="#fff" opacity=".85">${arm}</g><circle cx="60" cy="60" r="${6 + next(8)}" fill="#120c14"/><circle cx="60" cy="60" r="${46 + next(6)}" fill="none" stroke="#fff" stroke-width="${1 + next(4)}" opacity=".6"/>`
+}
+
+/** A card's picture: the game's own by its number, any other's by its name. */
+export const picture = (id, suit, name = '') => `<svg class="duel-art" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="120" fill="url(#duel-${suit})"/>${figures[id]?.() ?? sign(name)}<rect width="120" height="120" fill="url(#duel-shade)"/></svg>`
