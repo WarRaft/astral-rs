@@ -17,8 +17,10 @@
 //!   the events after the n-th; from 0 also `cards`, all of the duel's
 //!   (both decks are open, hands are not).
 //! - `POST /api/duel/<id>/move?after=<n>` an `Action`: the same, after it.
+//! - `POST /api/duel/<id>/leave`: out of a duel with a stranger: it's lost,
+//!   or, if none has come yet, isn't there any more. Any other is left as it is.
 //!
-//! The last two need the seat's token, `X-Duel`.
+//! The last three need the seat's token, `X-Duel`.
 
 use crate::bot;
 use crate::cards::{self, MOODS, Place, Plan, SLOTS, STOCK, STRENGTHS, stock};
@@ -185,6 +187,7 @@ impl Rooms {
             ("POST", [id, "join"]) => self.join(id, r.body),
             ("GET", [id]) => self.seated(id, r.token, |room, seat| (200, room.view(seat, after))),
             ("POST", [id, "move"]) => self.seated(id, r.token, |room, seat| room.act(seat, r.body, after)),
+            ("POST", [id, "leave"]) => self.leave(id, r.token),
             _ => error(404, "Нет такого адреса"),
         })
     }
@@ -232,6 +235,28 @@ impl Rooms {
             return error(409, "Оба места заняты");
         }
         room.seat(id, &deck)
+    }
+
+    fn leave(&self, id: &str, token: Option<&str>) -> Answer {
+        let mut unmet = false;
+        let answer = self.seated(id, token, |room, seat| {
+            unmet = room.against == Against::Any && room.waiting();
+            if room.timed() {
+                let events = room.state.wake(seat);
+                room.events.extend(events);
+            }
+            (200, json!({}))
+        });
+        if unmet {
+            let mut rooms = self.0.lock().unwrap();
+            // Unless someone has come this very moment: they'd be left without a duel.
+            match rooms.get_mut(id) {
+                Some(room) if room.waiting() => drop(rooms.remove(id)),
+                Some(room) => room.events.extend(room.state.wake(0)),
+                None => {}
+            }
+        }
+        answer
     }
 
     fn seated(&self, id: &str, token: Option<&str>, then: impl FnOnce(&mut Room, usize) -> Answer) -> Answer {

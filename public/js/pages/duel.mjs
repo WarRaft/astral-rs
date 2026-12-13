@@ -85,6 +85,7 @@ function table(stage, rules, id, token, leave) {
     let failed = ''
     let about = null // the card told of under the table
     let until = null // when the move's time is up, if it has any
+    let sure = 0 // till when a second press of «Выйти» gives the duel up
 
     // A card under the pointer (or the keyboard's focus) is told of below.
     const tell = e => {
@@ -98,6 +99,20 @@ function table(stage, rules, id, token, leave) {
     stage.replaceChildren(el)
 
     const ask = (path, options = {}) => api(`duel/${encodeURIComponent(id)}${path}?after=${view?.seen ?? 0}`, {...options, headers})
+
+    /** Out of a stranger's duel is out for good: it's lost, so it's asked twice. */
+    function quit() {
+        if (!view?.any || view.winner !== null) return leave()
+        if (!view.waiting && Date.now() > sure) {
+            sure = Date.now() + 4000
+            draw()
+            setTimeout(() => el.isConnected && !busy && view && draw(), 4100)
+            return
+        }
+        // Not waited for: if it doesn't get there, the time runs out instead.
+        ask('/leave', {method: 'POST'}).catch(() => {})
+        leave()
+    }
 
     function info() {
         if (!about) return h('div.duel-about', {}, h('p', {}, t('Наведите на карту, чтобы прочитать о ней.')))
@@ -153,7 +168,7 @@ function table(stage, rules, id, token, leave) {
             el.replaceChildren(h('div.duel-intro', {},
                 h('h1', {}, t('Ищем соперника')),
                 h('p', {}, t('Игра начнётся, как только кто-нибудь ещё захочет сыграть. Не закрывайте вкладку.')),
-                h('div.duel-buttons', {}, h('button', {onclick: leave}, t('Отменить')))))
+                h('div.duel-buttons', {}, h('button', {onclick: quit}, t('Отменить')))))
             return
         }
         if (view.waiting) {
@@ -165,6 +180,7 @@ function table(stage, rules, id, token, leave) {
             return
         }
         const foe = 1 - view.seat
+        const giving = Date.now() < sure
         const aims = busy || picked === null ? [] : plays(picked).filter(m => m.lane !== null)
         const lanes = view.sides[0].lanes.map((_, lane) => {
             const move = aims.find(m => m.lane === lane)
@@ -197,7 +213,7 @@ function table(stage, rules, id, token, leave) {
                 h('div.duel-sea', {}, ...lanes),
                 keeper(foe)),
             h('div.duel-hint', {role: 'status'}, h('span', {}, hint()), clock(), h('span', {}, t('Ход {n}', {n: view.turn})),
-                h('button', {type: 'button', onclick: leave}, view.winner === null ? t('Выйти') : t('Новая партия'))),
+                h(`button${giving ? '.hurt' : ''}`, {type: 'button', onclick: quit}, view.winner !== null ? t('Новая партия') : giving ? t('Сдаться?') : t('Выйти'))),
             info())
     }
 
@@ -313,21 +329,23 @@ function table(stage, rules, id, token, leave) {
         }
     }
 
-    /** Alone against the machine nothing comes by itself; a player's move does. */
+    /** The other's move comes by itself; in one's own turn only a stranger's
+     *  leaving or the time running out may. */
     async function watch() {
         while (el.isConnected) {
             el.querySelector('.duel-clock')?.replaceWith(clock())
-            const late = until && Date.now() > until + 300
-            const mine = view && !view.waiting && view.side === view.seat && !late
+            const mine = view && !view.waiting && !view.any && view.side === view.seat
             if (!view || (!mine && !busy && view.winner === null)) {
                 try {
                     const next = await ask('')
-                    if (!view || next.seen !== view.seen || next.waiting !== view.waiting) await take(next)
+                    // Meanwhile a move of one's own may have been made: its answer says more.
+                    if (!view || (!busy && (next.seen > view.seen || next.waiting !== view.waiting))) await take(next)
                     if (failed) {
                         failed = ''
                         draw()
                     }
                 } catch (e) {
+                    if (!el.isConnected) return
                     if (e.status) {
                         stage.replaceChildren(h('div.duel-intro', {}, h('p', {}, e.message), h('button', {onclick: leave}, t('К началу'))))
                         return

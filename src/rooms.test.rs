@@ -95,6 +95,37 @@ fn a_strangers_time_runs_out() {
 }
 
 #[test]
+fn leaving_a_stranger_is_losing() {
+    let rooms = Rooms::default();
+    let post = |path: &str, token: Option<&str>, body: &str| ask(&rooms, "POST", path, token, body);
+    let any = || post("/api/duel", None, r#"{"any":true}"#).1;
+    let path = |v: &Value| format!("/api/duel/{}", v["id"].as_str().unwrap());
+
+    // While none has come: the next one doesn't meet who's gone.
+    let gone = any();
+    assert_eq!(post(&format!("{}/leave", path(&gone)), Some("x"), "").0, 403);
+    assert_eq!(post(&format!("{}/leave", path(&gone)), gone["token"].as_str(), "").0, 200);
+    let a = any();
+    assert!(a["id"] != gone["id"]);
+
+    // Whoever's turn it is, who leaves has lost.
+    let b = any();
+    assert_eq!(a["id"], b["id"]);
+    assert_eq!(post(&format!("{}/leave", path(&b)), b["token"].as_str(), "").0, 200);
+    let v = ask(&rooms, "GET", &path(&a), a["token"].as_str(), "").1;
+    assert_eq!((v["winner"].as_u64(), v["sides"][1]["sleep"].as_i64()), (Some(0), Some(0)));
+    // The winner out after it: still theirs.
+    post(&format!("{}/leave", path(&a)), a["token"].as_str(), "");
+    assert_eq!(ask(&rooms, "GET", &path(&a), a["token"].as_str(), "").1["winner"], 0);
+
+    // A friend's duel waits for one's return.
+    let f = post("/api/duel", None, "{}").1;
+    post(&format!("{}/join", path(&f)), None, "");
+    post(&format!("{}/leave", path(&f)), f["token"].as_str(), "");
+    assert!(ask(&rooms, "GET", &path(&f), f["token"].as_str(), "").1["winner"].is_null());
+}
+
+#[test]
 fn the_machine_answers_at_once() {
     let rooms = Rooms::default();
     for _ in 0..20 {
