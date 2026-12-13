@@ -28,7 +28,7 @@ first.
 - `public/js/pages/duel.mjs` the page, `duel-cards.mjs` the deck and the
   card editor, `duel-card.mjs` a card's face and words (made of its
   rules), `duel-art.mjs` the pictures (SVG, by the card's `art`; a card
-  without one gets a sign made of its name), `public/css/duel.css`.
+  without one, as one's own are, gets a sign made of its name), `public/css/duel.css`.
 - `public/js/dom.mjs`, `i18n.mjs`: stand-ins for the site's own.
 - `CARD.md`: the mechanics still to do.
 
