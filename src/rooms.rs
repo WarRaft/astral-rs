@@ -7,6 +7,9 @@
 //!   `{id, token}`. A deck is 24 `{color, slot, card}`s: a card the game's by its
 //!   number or one's own plan whole, a place for one card only, a card
 //!   once in a pair of opposite colors; none: the game's deck. The machine plays the same deck.
+//!   `"any": true` in place of `bot`: against whoever else asks so, in the
+//!   duel of one who waits or a new one; with the game's own cards only.
+//!   A duel by link takes any cards.
 //! - `POST /api/duel/<id>/join` `{"deck": [...]}`: the second seat, `{id, token}`.
 //! - `GET  /api/duel/<id>?after=<n>`: the duel as its seat sees it, and
 //!   the events after the n-th; from 0 also `cards`, all of the duel's
@@ -26,6 +29,8 @@ use std::time::{Duration, Instant};
 
 const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 1000;
+/// One who waits asks each second; silent for longer, they've left.
+const GONE: Duration = Duration::from_secs(10);
 /// Cards in a deck.
 pub const DECK: std::ops::RangeInclusive<usize> = 24..=24;
 
@@ -47,11 +52,20 @@ enum Which {
 #[serde(default)]
 struct Ask {
     bot: bool,
+    any: bool,
     deck: Option<Vec<Entry>>,
 }
 
+/// Whom a duel is against.
+#[derive(Clone, Copy, PartialEq)]
+enum Against {
+    Friend,
+    Any,
+    Bot,
+}
+
 /// A request's body read, its deck sound.
-fn read(body: &[u8]) -> Result<(bool, Vec<Entry>), Answer> {
+fn read(body: &[u8]) -> Result<(Against, Vec<Entry>), Answer> {
     let ask: Ask = match body {
         [] => Ask::default(),
         _ => serde_json::from_slice(body).map_err(|_| error(400, "Непонятная колода"))?,
@@ -77,7 +91,15 @@ fn read(body: &[u8]) -> Result<(bool, Vec<Entry>), Answer> {
             return Err(error(400, "Одна карта — один раз на пару цветов-антагонистов"));
         }
     }
-    Ok((ask.bot, deck))
+    let against = match ask {
+        Ask { bot: true, .. } => Against::Bot,
+        Ask { any: true, .. } => Against::Any,
+        _ => Against::Friend,
+    };
+    if against == Against::Any && deck.iter().any(|e| matches!(e.card, Which::Own(_))) {
+        return Err(error(400, "Со случайным соперником играют только картами игры. Уберите свои карты из колоды"));
+    }
+    Ok((against, deck))
 }
 
 /// A duel of two decks, each card at its slot.
@@ -107,8 +129,7 @@ struct Room {
     events: Vec<Event>,
     /// None: nobody yet.
     tokens: [Option<String>; 2],
-    /// The second seat is the machine's.
-    bot: bool,
+    against: Against,
     touched: Instant,
 }
 
@@ -159,21 +180,27 @@ impl Rooms {
     }
 
     fn open(&self, body: &[u8]) -> Answer {
-        let (bot, deck) = match read(body) {
+        let (against, deck) = match read(body) {
             Ok(ask) => ask,
             Err(e) => return e,
         };
+        let mut rooms = self.0.lock().unwrap();
+        if against == Against::Any {
+            let waits = |r: &Room| r.against == Against::Any && r.waiting() && r.touched.elapsed() < GONE;
+            if let Some((id, room)) = rooms.iter_mut().find(|(_, r)| waits(r)) {
+                return room.seat(id, &deck);
+            }
+        }
         let (id, token) = (hex::<8>(), hex::<16>());
         let mut room = Room {
             state: deal([&deck, &deck]),
             deck,
             events: vec![],
             tokens: [Some(token.clone()), None],
-            bot,
+            against,
             touched: Instant::now(),
         };
         room.reply();
-        let mut rooms = self.0.lock().unwrap();
         rooms.retain(|_, r| r.touched.elapsed() < IDLE);
         if rooms.len() >= MOST {
             return error(503, "Слишком много партий, попробуйте позже");
@@ -189,14 +216,10 @@ impl Rooms {
         };
         let mut rooms = self.0.lock().unwrap();
         let Some(room) = rooms.get_mut(id) else { return error(404, "Партии нет или она закончилась") };
-        if room.bot || room.tokens[1].is_some() {
+        if room.against != Against::Friend || !room.waiting() {
             return error(409, "Оба места заняты");
         }
-        let token = hex::<16>();
-        room.state = deal([&room.deck, &deck]);
-        room.tokens[1] = Some(token.clone());
-        room.touched = Instant::now();
-        (200, json!({ "id": id, "token": token }))
+        room.seat(id, &deck)
     }
 
     fn seated(&self, id: &str, token: Option<&str>, then: impl FnOnce(&mut Room, usize) -> Answer) -> Answer {
@@ -211,12 +234,21 @@ impl Rooms {
 
 impl Room {
     fn waiting(&self) -> bool {
-        !self.bot && self.tokens[1].is_none()
+        self.against != Against::Bot && self.tokens[1].is_none()
+    }
+
+    /// The second player comes.
+    fn seat(&mut self, id: &str, deck: &[Entry]) -> Answer {
+        let token = hex::<16>();
+        self.state = deal([&self.deck, deck]);
+        self.tokens[1] = Some(token.clone());
+        self.touched = Instant::now();
+        (200, json!({ "id": id, "token": token }))
     }
 
     /// The machine moves, if it's its turn.
     fn reply(&mut self) {
-        while self.bot && self.state.side == 1 && self.state.winner.is_none() {
+        while self.against == Against::Bot && self.state.side == 1 && self.state.winner.is_none() {
             let action = bot::choose(&self.state);
             self.events.extend(self.state.act(action).expect("one of the moves"));
         }
@@ -248,7 +280,8 @@ impl Room {
             "cards": (after == 0).then_some(&*s.cards),
             "seat": seat,
             "waiting": self.waiting(),
-            "bot": self.bot,
+            "bot": self.against == Against::Bot,
+            "any": self.against == Against::Any,
             "side": s.side,
             "turn": s.turn,
             "moon": s.moon,

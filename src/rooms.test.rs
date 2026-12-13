@@ -33,6 +33,29 @@ fn two_take_turns_and_a_third_is_kept_out() {
 }
 
 #[test]
+fn strangers_meet_with_the_games_cards_only() {
+    let rooms = Rooms::default();
+    let open = |body: &str| ask(&rooms, "POST", "/api/duel", None, body);
+    let (_, friend) = open("{}");
+    let (_, a) = open(r#"{"any":true}"#);
+    let path = format!("/api/duel/{}", a["id"].as_str().unwrap());
+    assert_eq!(ask(&rooms, "POST", &format!("{path}/join"), None, "").0, 409); // not by link
+    let (_, b) = open(r#"{"any":true}"#);
+    assert_eq!(a["id"], b["id"]);
+    assert!(a["token"] != b["token"] && a["id"] != friend["id"]);
+    assert_eq!(ask(&rooms, "GET", &path, a["token"].as_str(), "").1["waiting"], false);
+    let (_, c) = open(r#"{"any":true}"#); // the next waits anew
+    assert!(c["id"] != a["id"]);
+
+    // Own cards: with a friend, not with a stranger.
+    let mut deck: Vec<Value> = cards::deck().map(|(n, p)| json!({"color": p.color, "slot": p.slot, "card": n})).collect();
+    deck[0]["card"] = json!({"name": "x", "gender": "m", "rules": [{"on": "play", "do": "moon"}]});
+    let (status, refused) = open(&json!({"any": true, "deck": deck}).to_string());
+    assert!(status == 400 && refused["error"].as_str().unwrap().contains("картами игры"));
+    assert_eq!(open(&json!({"deck": deck}).to_string()).0, 200);
+}
+
+#[test]
 fn the_machine_answers_at_once() {
     let rooms = Rooms::default();
     for _ in 0..20 {

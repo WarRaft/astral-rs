@@ -37,9 +37,9 @@ export async function duel(main) {
         history.replaceState(history.state, '', address(id))
         table(stage, rules, id, token, start)
     }
-    const open = async bot => {
+    const open = async against => {
         try {
-            enter(await api('duel', {method: 'POST', body: JSON.stringify({bot, deck: deck(rules)})}))
+            enter(await api('duel', {method: 'POST', body: JSON.stringify({...against, deck: deck(rules)})}))
         } catch (e) {
             say(e.message)
         }
@@ -51,10 +51,11 @@ export async function duel(main) {
             h('h1', {}, t('Чужой сон')),
             h('p', {}, t('Двое видят один сон. Существа в нём сотканы из чувств. Кто проснётся первым, тот проиграл.')),
             h('div.duel-buttons', {},
-                h('button.main', {onclick: () => open(true)}, t('Играть с машиной')),
-                h('button', {onclick: () => open(false)}, t('Играть вдвоём')),
+                h('button.main', {onclick: () => open({bot: true})}, t('Играть с машиной')),
+                h('button', {onclick: () => open({any: true})}, t('Случайный соперник')),
+                h('button', {onclick: () => open({})}, t('Играть с другом')),
                 h('button', {onclick: () => cardsPage(stage, rules, start)}, t('Карты и колода'))),
-            h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же.', {n: deck(rules).length})),
+            h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же. С другом и с машиной можно играть любыми своими картами, со случайным соперником — только картами игры.', {n: deck(rules).length})),
             h('ul', {},
                 h('li', {}, t('За ход одно действие: сыграть карту или пополнить один запас на 2. Потом ваши существа атакуют.')),
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт по сну врага. Новое существо ждёт один ход.')),
@@ -138,6 +139,13 @@ function table(stage, rules, id, token, leave) {
     const plays = i => view.moves.filter(m => m.do === 'play' && m.hand === i)
 
     function draw() {
+        if (view.waiting && view.any) {
+            el.replaceChildren(h('div.duel-intro', {},
+                h('h1', {}, t('Ищем соперника')),
+                h('p', {}, t('Игра начнётся, как только кто-нибудь ещё захочет сыграть. Не закрывайте вкладку.')),
+                h('div.duel-buttons', {}, h('button', {onclick: leave}, t('Отменить')))))
+            return
+        }
         if (view.waiting) {
             el.replaceChildren(h('div.duel-intro', {},
                 h('h1', {}, t('Ждём соперника')),

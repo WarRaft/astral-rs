@@ -18,6 +18,8 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 pub const LANES: usize = 6;
+/// Supplies the second to move has one more of.
+const SECOND: usize = 3;
 pub const SLEEP: i32 = 45;
 pub const HAND: usize = 7;
 pub const MOON: i32 = 2;
@@ -137,10 +139,11 @@ impl State {
             }
         }
         // Going second is paid for (examples/balance.rs).
-        let (second, color) = (1 - s.side, s.random(COLORS.len()));
-        let other = (color + 1 + s.random(COLORS.len() - 1)) % COLORS.len();
-        s.sides[second].supply[color] += 1;
-        s.sides[second].supply[other] += 1;
+        let (second, mut colors) = (1 - s.side, COLORS.to_vec());
+        for _ in 0..SECOND {
+            let color = colors.swap_remove(s.random(colors.len()));
+            s.sides[second].supply[color as usize] += 1;
+        }
         s.begin(&mut vec![]);
         s
     }
