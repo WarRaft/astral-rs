@@ -2,6 +2,8 @@
 //! often the first to move wins, how long a duel is, how often whoever
 //! played a card won. With the game's deck, then (`slots`) with each
 //! card in a slot by chance: whether cards are fair wherever they're put.
+//! A card played when losing (a heal) looks worse there than it is, so
+//! last what it's worth: how often a side with five more of it wins.
 
 use std::sync::Arc;
 use two_lighthouses::cards::{Card, SLOTS, STOCK, SUITS, stock};
@@ -66,6 +68,22 @@ fn run(make: impl Fn(u64) -> State) {
     }
 }
 
+/// Side 0's wins with `extra` more of a card in the game's deck.
+fn worth(n: usize, extra: usize) -> f64 {
+    const N: u64 = 6_000;
+    let cards: Arc<Vec<Card>> = Arc::new(STOCK.iter().enumerate().map(|(n, own)| stock(n, own.slot)).collect());
+    let deck: Vec<usize> = (0..cards.len()).collect();
+    let more = [deck.clone(), vec![n; extra]].concat();
+    let won = (0..N).filter(|&seed| {
+        let mut s = State::new(seed, cards.clone(), [more.clone(), deck.clone()]);
+        while s.winner.is_none() {
+            s.act(two_lighthouses::bot::choose(&s)).unwrap();
+        }
+        s.winner == Some(0)
+    });
+    100.0 * won.count() as f64 / N as f64
+}
+
 fn main() {
     run(State::stock);
     println!("\nslots by chance");
@@ -74,4 +92,11 @@ fn main() {
         let decks = [(0..a.len()).collect(), (a.len()..a.len() + b.len()).collect()];
         State::new(seed, Arc::new([a, b].concat()), decks)
     });
+
+    println!("\nfive more of a card");
+    let mut all: Vec<(f64, usize)> = (0..STOCK.len()).map(|n| (worth(n, 5), n)).collect();
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (won, n) in all {
+        println!("{won:5.1}%  {} {:?} {}", STOCK[n].plan.name, STOCK[n].plan.suit, STOCK[n].slot);
+    }
 }

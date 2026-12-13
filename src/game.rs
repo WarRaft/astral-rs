@@ -138,7 +138,9 @@ impl State {
         }
         // Going second is paid for (examples/balance.rs).
         let (second, suit) = (1 - s.side, s.random(SUITS.len()));
+        let other = (suit + 1 + s.random(SUITS.len() - 1)) % SUITS.len();
         s.sides[second].supply[suit] += 1;
+        s.sides[second].supply[other] += 1;
         s.begin(&mut vec![]);
         s
     }
