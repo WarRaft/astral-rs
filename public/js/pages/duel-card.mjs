@@ -64,7 +64,7 @@ export function at(plan, color, slot, n) {
     const bear = (x, part, least) => part ? Math.min(MOST, Math.max(least, share(x, part))) : x
     const grown = r => ({
         ...r,
-        ...(r.by && {by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || ['might', 'supply', 'armor'].includes(r.do) ? -MOST : 0)}}),
+        ...(r.by && {by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || r.by.slain || ['might', 'supply', 'armor'].includes(r.do) ? -MOST : 0)}}),
         ...(r.if?.than && {if: {...r.if, than: {n: num(r.if.than, slot, 0)}}}),
     })
     const more = (x, n, least) => Math.min(MOST, Math.max(least, num(x, slot, -MOST) + (n ?? 0)))
@@ -76,7 +76,7 @@ export function at(plan, color, slot, n) {
         beast: b && {
             ...b,
             ...(v && {swift: b.swift || v.swift, pierce: b.pierce || v.pierce, splash: b.splash || v.splash, restless: v.restless}),
-            attack: bear(more(b.attack, m.attack, b.attack.of ? -MOST : 0), v?.attack, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1,
+            attack: bear(more(b.attack, m.attack, b.attack.of || b.attack.slain ? -MOST : 0), v?.attack, b.attack.of || b.attack.slain ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1, slain: b.attack.slain ?? 0,
             health: bear(more(b.health, m.health, 1), v?.health, 1),
             armor: more(b.armor, m.armor + (v?.armor ?? 0), 0),
         },
@@ -95,13 +95,15 @@ export function formula({n, cost = 0}) {
     return n === 0 ? signed : cost < 0 ? `${n} − ${grown}` : `${grown} ${n < 0 ? '−' : '+'} ${Math.abs(n)}`
 }
 
-export const ON = {play: 'Появление', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', fade: 'Забвение', while: 'Пока на поле'}
-export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', kill: 'Умерщвление', fade: 'Забвение', moon: 'Луна на эту линию',
+export const ON = {play: 'Появление', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть', fade: 'Забвение', loss: 'Погиб другой', while: 'Пока на поле'}
+export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', kill: 'Умерщвление', fade: 'Забвение', betray: 'Предательство', moon: 'Луна на эту линию',
     armor: 'Броня', guard: 'Защита сна', signal: 'Урон своих заклинаний',
 }
 /** What a "while in play" rule may do; the rest of these only it may. */
 export const LASTS = ['might', 'armor', 'guard', 'signal']
 export const may = (act, on) => on === 'while' ? LASTS.includes(act) : act === 'might' || !LASTS.includes(act)
+/** Of these there may be more than one. */
+export const MANY = {strongest: 'самые здоровые враги', weakest: 'самые слабые враги'}
 export const TO = {
     own: 'своё существо', across: 'враг напротив', allies: 'все свои', foes: 'все враги', everyone: 'все существа',
     near: 'свои на соседних линиях', aside: 'враги на соседних линиях',
@@ -110,10 +112,10 @@ export const TO = {
 
 /** An amount in words: its number, and what it has of a supply. */
 export function much(by, sign, own) {
-    const {n, of, per = 1} = by
+    const {n, of, per = 1, slain = 0} = by
     const base = by.cost ? formula(by) : sign && n >= 0 ? `+${n}` : `${n}`
-    if (!of) return base
-    const more = per > 1 ? `${t(HUE[hue(of, own)])}/${per}` : t(HUE[hue(of, own)])
+    const more = [of && (per > 1 ? `${t(HUE[hue(of, own)])}/${per}` : t(HUE[hue(of, own)])), slain && t('{n} за каждого убитого', {n: slain})].filter(Boolean).join(' + ')
+    if (!more) return base
     return n === 0 && !by.cost ? more : `${base} + ${more}`
 }
 
@@ -124,15 +126,19 @@ function when({color, more, than, foe}, own) {
     })
 }
 
+/** Whom: so many of them, if it's not one. */
+const whom = ({to, many = 1}) => many > 1 && MANY[to] ? `${t(MANY[to])}: ${many}` : t(TO[to])
+
 function act(r, own) {
     const name = t(DO[r.do])
     if (r.do === 'moon') return name
     if (r.do === 'draw') return `${name}: ${much(r.by, false, own)}`
-    if (r.do === 'kill') return `${name}: ${t(TO[r.to])}, ${t('если здоровья не больше {n}', {n: much(r.by, false, own)})}`
-    if (r.do === 'fade') return `${name}: ${t(TO[r.to])}, ${t('только призраки')}`
+    if (r.do === 'betray') return `${name}: ${whom(r)}, ${t('бьют сон своего хозяина')}`
+    if (r.do === 'kill') return `${name}: ${whom(r)}, ${t('если здоровья не больше {n}', {n: much(r.by, false, own)})}`
+    if (r.do === 'fade') return `${name}: ${whom(r)}, ${t('только призраки')}`
     if (r.do === 'guard' || r.do === 'signal') return `${name}: ${much(r.by, true, own)}`
     if (r.do === 'supply') return `${r.foe ? t('Чужой запас') : t('Свой запас')} (${r.color ? t(HUE[hue(r.color, own)]) : t('каждый')}): ${much(r.by, true, own)}`
-    return `${name} ${much(r.by, r.do === 'might' || r.do === 'armor', own)}: ${t(TO[r.to])}`
+    return `${name} ${much(r.by, r.do === 'might' || r.do === 'armor', own)}: ${whom(r)}`
 }
 
 /** What a card does, a line each. */
@@ -144,14 +150,15 @@ export function words({beast: b, rules = [], color, trait: n}) {
         !!b?.armor && t('Броня {n}', {n: typeof b.armor === 'object' ? formula(b.armor) : b.armor}),
         b?.pierce && !v?.pierce && t('Лишний урон уходит в сон'),
         b?.splash && !v?.splash && t('Сплэш: бьёт всех врагов'),
-        b?.of && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per}, false, color)}),
+        b?.leech && t('Вампиризм: лечится на столько, сколько урона нанёс ударом'),
+        (b?.of || b?.slain > 0) && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per, slain: b.slain}, false, color)}),
         ...rules.map(r => `${b ? `${t(ON[r.on])} → ` : ''}${act(r, color)}${r.if ? `, ${when(r.if, color)}` : ''}`),
     ].filter(Boolean)
 }
 
 /** How hard a beast strikes, its owner's supplies being these. */
-export const strikes = (attack, {of, per}, supply, own) =>
-    Math.min(MOST, Math.max(0, attack + (of && supply ? Math.trunc(supply[COLORS.indexOf(hue(of, own))] / per) : 0)))
+export const strikes = (attack, {of, per, slain = 0}, supply, own, killed = 0) =>
+    Math.min(MOST, Math.max(0, attack + slain * killed + (of && supply ? Math.trunc(supply[COLORS.indexOf(hue(of, own))] / per) : 0)))
 
 export const shield = (n, title) => h('b.duel-shield', {title}, n)
 
@@ -172,7 +179,7 @@ export function face(card, afloat, supply, aura = {attack: 0, armor: 0}) {
         if (afloat && armor) el.append(shield(armor, t('Броня {n}', {n: armor})))
         const tone = (n, of) => n < of ? 'hurt' : n > of ? 'grown' : ''
         if (afloat?.health <= 0) el.append(h('b.duel-stats', {title: t('Здоровье призрака')}, `${afloat.health}`.replace('-', '−')))
-        else el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply, card.color), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
+        else el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack + (b.slain ?? 0) * (afloat?.slain ?? 0), b.attack)}, strikes(now.attack, b, supply, card.color, afloat?.slain), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
     }
     el.append(h('div.duel-name', {}, title(card, !!afloat)))
     if (!afloat) el.append(h('div.duel-words', {}, ...said.map(line => h('div', {}, line))))

@@ -1,6 +1,6 @@
 import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, GENDERS, ON, DO, TO, at, may, face, mood, much, nature, natures, suits, title, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, GENDERS, MANY, ON, DO, TO, at, may, face, mood, much, nature, natures, suits, title, words} from './duel-card.mjs'
 
 // The cards: the deck put together, one's own cards made. Kept in the
 // browser: `own` the plans by a key, `deck` what's in each place
@@ -272,14 +272,14 @@ export function cardsPage(stage, rules, leave) {
             ...words({...card, beast: b && {...b, of: null, armor: b.armor?.n || b.armor?.cost ? b.armor : null}})]
     }
 
-    const blank = () => ({name: t('Новая карта'), gender: 'f', beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false, splash: false}, rules: []})
+    const blank = () => ({name: t('Новая карта'), gender: 'f', beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false, splash: false, leech: false}, rules: []})
 
     /** The editor; `key` null: a new one. */
     function edit(key, card) {
         delete card.art
         card.gender ??= 'm'
         card.rules ??= []
-        if (card.beast) card.beast = {swift: false, pierce: false, splash: false, ...card.beast, armor: card.beast.armor ?? {n: 0}}
+        if (card.beast) card.beast = {swift: false, pierce: false, splash: false, leech: false, ...card.beast, armor: card.beast.armor ?? {n: 0}}
         let beast = card.beast ?? blank().beast // kept while it's a signal
         const slot = {n: 4, color} // the place it's shown in
         const shown = h('div.duel-shown.big')
@@ -341,6 +341,10 @@ export function cardsPage(stage, rules, leave) {
                 else { delete by.of; delete by.per }
             }, true)),
             by.of && field('По 1 за каждые', number(by, 'per', 1, 9)),
+            field('+ за убитого', select(Object.fromEntries(Array.from({length: 10}, (_, n) => [n, n ? `${n}` : 'нет'])), by.slain ?? 0, x => {
+                if (Number(x)) by.slain = Number(x)
+                else delete by.slain
+            })),
         ]
 
         /** "If my supply is more or less than a number, or than the enemy's". */
@@ -369,8 +373,9 @@ export function cardsPage(stage, rules, leave) {
             const by = r.by
             const change = make => {
                 const fresh = {on: r.on, do: make, ...(r.if && {if: r.if})}
-                if (make !== 'moon' && make !== 'fade') fresh.by = by ?? {n: 1}
-                if (['hit', 'heal', 'might', 'armor', 'kill', 'fade'].includes(make)) fresh.to = r.to in aims(make) ? r.to : make === 'might' || make === 'armor' || make === 'heal' ? 'own' : 'across'
+                if (!['moon', 'fade', 'betray'].includes(make)) fresh.by = by ?? {n: 1}
+                if (['hit', 'heal', 'might', 'armor', 'kill', 'fade', 'betray'].includes(make)) fresh.to = r.to in aims(make) ? r.to : make === 'might' || make === 'armor' || make === 'heal' ? 'own' : 'across'
+                if (r.many && fresh.to in MANY) fresh.many = r.many
                 if (make === 'supply') Object.assign(fresh, {foe: false, color: null})
                 card.rules[i] = fresh
             }
@@ -381,7 +386,14 @@ export function cardsPage(stage, rules, leave) {
                     if (!may(r.do, x)) change('might')
                 }, true)),
                 field('Что', select(Object.fromEntries(Object.entries(DO).filter(([k]) => may(k, r.on))), r.do, change, true)),
-                r.to && field('Кому', select(to, r.to, x => r.to = x)),
+                r.to && field('Кому', select(to, r.to, x => {
+                    r.to = x
+                    if (!(x in MANY)) delete r.many
+                }, true)),
+                r.to in MANY && field('Сколько их', select({1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6'}, r.many ?? 1, x => {
+                    if (x === '1') delete r.many
+                    else r.many = Number(x)
+                })),
                 r.do === 'supply' && field('Чей', select({mine: 'свой', foe: 'чужой'}, r.foe ? 'foe' : 'mine', x => r.foe = x === 'foe')),
                 r.do === 'supply' && field('Какой', select({'': 'каждый', ...HUE}, r.color ?? '', x => r.color = x || null)),
                 ...(by ? grown('Сколько', by) : []),
@@ -408,11 +420,11 @@ export function cardsPage(stage, rules, leave) {
                             for (const r of card.rules) r.on = 'play'
                         }
                     }, true))),
-                b && h('div.duel-fields', {}, ...grown('Урон', b.attack), ...fed(b.attack), ...grown('Здоровье', b.health), ...grown('Броня', b.armor),
-                    field('Атакует сразу', tick('swift')), field('Лишний урон в сон', tick('pierce')), field('Сплэш', tick('splash'))),
+                b ? h('div.duel-fields', {}, ...grown('Урон', b.attack), ...fed(b.attack), ...grown('Здоровье', b.health), ...grown('Броня', b.armor),
+                    field('Атакует сразу', tick('swift')), field('Лишний урон в сон', tick('pierce')), field('Сплэш', tick('splash')), field('Вампиризм', tick('leech'))) : '',
                 h('h3', {}, t('Навыки')),
                 ...card.rules.map(rule),
-                card.rules.length < 6 && h('button', {type: 'button', onclick: () => {
+                card.rules.length >= 6 ? '' : h('button', {type: 'button', onclick: () => {
                     card.rules.push({on: 'play', do: 'hit', to: 'across', by: {n: 1, cost: 1}})
                     draw()
                     show()

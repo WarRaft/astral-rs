@@ -140,6 +140,13 @@ export function chronicle(opposed) {
                     : '{card}: здоровье {n}', {card: name(e.side, beast.card), n: change(beast.health, e.health)})
             beast.health = e.health
         },
+        betray(e) {
+            const {card} = sides[e.side].lanes[e.lane]
+            then(many(card) ? '{card} бьют своего хозяина на {n}' : '{card} бьёт своего хозяина на {n}', {card: name(e.side, card), n: e.blow})
+        },
+        slain(e) {
+            then('{card}: убито {n}', {card: name(e.side, sides[e.side].lanes[e.lane].card), n: e.slain})
+        },
         hold(e) {
             then('Призрак держится: {card}', {card: name(e.side, sides[e.side].lanes[e.lane].card)})
         },

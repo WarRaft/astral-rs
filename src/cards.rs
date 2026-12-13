@@ -78,6 +78,8 @@ pub enum Trigger {
     Death,
     /// Its ghost is gone.
     Fade,
+    /// Another beast, of either side, has died.
+    Loss,
     /// Not a moment: holds all the while the beast is in play (`Act::lasts`).
     While,
 }
@@ -132,7 +134,8 @@ fn none(n: &i32) -> bool {
 }
 
 /// So much: a `Num` (in a `Card` the price is in `n` already), and one
-/// more for each `per` of its owner's `of`.
+/// more for each `per` of its owner's `of`, and `slain` more for each beast
+/// the card has killed, of either side (a signal: by its rules before).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Amount {
     pub n: i32,
@@ -142,19 +145,30 @@ pub struct Amount {
     pub of: Option<Hue>,
     #[serde(default = "one")]
     pub per: i32,
+    #[serde(default, skip_serializing_if = "none")]
+    pub slain: i32,
 }
 
 fn one() -> i32 {
     1
 }
 
+fn single(n: &i32) -> bool {
+    *n == 1
+}
+
 impl Amount {
+    /// More than its number: a minus there still counts.
+    fn grows(self) -> bool {
+        self.of.is_some() || self.slain > 0
+    }
+
     fn num(self) -> Num {
         Num { n: self.n, cost: self.cost }
     }
 
     fn check(self) -> bool {
-        self.num().check() && (1..=9).contains(&self.per)
+        self.num().check() && (1..=9).contains(&self.per) && (0..=9).contains(&self.slain)
     }
 }
 
@@ -176,6 +190,8 @@ pub enum Act {
     Kill { to: Target, by: Amount },
     /// Ghosts are gone; the living aren't touched.
     Fade { to: Target },
+    /// The living strike their own keeper's sleep, as hard as they strike (the moon aside).
+    Betray { to: Target },
     /// The next three are only `While`. Armor up (or down).
     Armor { to: Target, by: Amount },
     /// Every blow on its owner's sleep is so much weaker.
@@ -189,6 +205,9 @@ pub struct Rule {
     pub on: Trigger,
     #[serde(flatten)]
     pub act: Act,
+    /// How many of the strongest (the weakest) it is done to.
+    #[serde(default = "one", skip_serializing_if = "single")]
+    pub many: i32,
     /// Only if so, when its turn to act comes (a card's price is paid by then).
     #[serde(default, rename = "if", skip_serializing_if = "Option::is_none")]
     pub when: Option<When>,
@@ -214,6 +233,9 @@ pub struct Beast {
     pub of: Option<Hue>,
     #[serde(default = "one")]
     pub per: i32,
+    /// And so many for each it has killed.
+    #[serde(default)]
+    pub slain: i32,
     pub health: i32,
     /// Every hit on it is so much weaker.
     #[serde(default)]
@@ -227,6 +249,9 @@ pub struct Beast {
     /// Strikes every enemy beast, not only the one across.
     #[serde(default)]
     pub splash: bool,
+    /// Heals by the harm its blow has done, to beasts and the sleep.
+    #[serde(default)]
+    pub leech: bool,
     /// Its ghost bears the first hit.
     #[serde(default)]
     pub restless: bool,
@@ -262,6 +287,8 @@ pub struct Body {
     /// Strikes every enemy beast, not only the one across.
     #[serde(default)]
     pub splash: bool,
+    #[serde(default)]
+    pub leech: bool,
 }
 
 /// Of the name, for the emotion's word before it.
@@ -373,7 +400,7 @@ impl Act {
         match self {
             Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Might { by, .. } | Act::Supply { by, .. } | Act::Draw { by }
             | Act::Kill { by, .. } | Act::Armor { by, .. } | Act::Guard { by } | Act::Signal { by } => Some(by),
-            Act::Moon | Act::Fade { .. } => None,
+            Act::Moon | Act::Fade { .. } | Act::Betray { .. } => None,
         }
     }
 }
@@ -386,8 +413,7 @@ impl Plan {
             let mut rule = rule;
             let least = if matches!(rule.act, Act::Might { .. } | Act::Supply { .. } | Act::Armor { .. }) { -MOST } else { 0 };
             if let Some(by) = rule.act.by() {
-                // With a supply added a minus still counts.
-                let least = if by.of.is_some() { -MOST } else { least };
+                let least = if by.grows() { -MOST } else { least };
                 by.n = by.num().at(slot).clamp(least, MOST);
                 by.cost = 0;
             }
@@ -402,14 +428,16 @@ impl Plan {
             color: place.color,
             cost: slot,
             beast: self.beast.map(|b| Beast {
-                attack: (b.attack.num().at(slot) + mood.attack).clamp(if b.attack.of.is_some() { -MOST } else { 0 }, MOST),
+                attack: (b.attack.num().at(slot) + mood.attack).clamp(if b.attack.grows() { -MOST } else { 0 }, MOST),
                 of: b.attack.of,
                 per: b.attack.per,
+                slain: b.attack.slain,
                 health: (b.health.at(slot) + mood.health).clamp(1, MOST),
                 armor: (b.armor.at(slot) + mood.armor).clamp(0, MOST),
                 swift: b.swift,
                 pierce: b.pierce,
                 splash: b.splash,
+                leech: b.leech,
                 restless: false,
             }),
             rules: rules.collect(),
@@ -443,11 +471,14 @@ impl Plan {
             if matches!(act, Act::Might { to, .. } | Act::Armor { to, .. } if to.sleep()) {
                 return Err("У сна нет ни урона, ни брони");
             }
-            if matches!(act, Act::Kill { to, .. } | Act::Fade { to } if to.sleep()) {
-                return Err("Умерщвление и забвение — только для существ");
+            if matches!(act, Act::Kill { to, .. } | Act::Fade { to } | Act::Betray { to } if to.sleep()) {
+                return Err("Умерщвление, забвение и предательство — только для существ");
             }
             if matches!(act, Act::Fade { to: Target::Strongest | Target::Weakest }) {
                 return Err("Самый здоровый и самый слабый — всегда живые, забвение им не грозит");
+            }
+            if !(1..=6).contains(&rule.many) {
+                return Err("Целей бывает от одной до шести");
             }
             if !act.lasts()[(rule.on == Trigger::While) as usize] {
                 return Err("«Пока на поле» бывают только сила, броня, защита сна и урон заклинаний");
@@ -457,6 +488,13 @@ impl Plan {
             }
         }
         Ok(())
+    }
+}
+
+impl Beast {
+    /// The least its attack may be: what's added to it later may make up for a minus.
+    pub fn least(&self) -> i32 {
+        if self.of.is_some() || self.slain > 0 { -MOST } else { 0 }
     }
 }
 
@@ -473,10 +511,15 @@ fn share(n: i32, part: i32) -> i32 {
 }
 
 impl Card {
+    /// Whether it matters how many it has killed.
+    pub fn counts(&self) -> bool {
+        self.beast.is_some_and(|b| b.slain > 0) || self.rules.iter().any(|r| { r.act }.by().is_some_and(|by| by.slain > 0))
+    }
+
     /// With this trait, if it has any.
     pub fn with(mut self, nature: Option<usize>) -> Card {
         if let (Some(t), Some(b)) = (nature.map(|n| &TRAITS[n]), &mut self.beast) {
-            b.attack = share(b.attack, t.attack).clamp(if b.of.is_some() { -MOST } else { 0 }, MOST);
+            b.attack = share(b.attack, t.attack).clamp(b.least(), MOST);
             b.health = share(b.health, t.health).clamp(1, MOST);
             b.armor = (b.armor + t.armor).clamp(0, MOST);
             b.swift |= t.swift;
@@ -492,7 +535,7 @@ impl Card {
     pub fn aims(&self) -> [bool; 3] {
         let has = |f: &dyn Fn(Act) -> bool| self.rules.iter().any(|r| f(r.act));
         let to = |t: Target| {
-            has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } | Act::Kill { to, .. } | Act::Fade { to } if to == t))
+            has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } | Act::Kill { to, .. } | Act::Fade { to } | Act::Betray { to } if to == t))
         };
         [to(Target::Across), to(Target::Own), has(&|a| a == Act::Moon)]
     }

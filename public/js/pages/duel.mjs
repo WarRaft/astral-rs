@@ -125,7 +125,7 @@ function table(stage, rules, id, token, leave) {
         return h(`div.duel-about.${about.color}`, {},
             h('b', {}, title(about)),
             h('p', {}, [`${t(COLOR[about.color])}, ${t(FEELING[about.color])}`, t('цена {n}', {n: about.cost}),
-                b ? t('урон {a}, здоровье {b}', {a: much({n: b.attack, of: b.of, per: b.per}, false, about.color), b: b.health}) : t('заклинание')].join(' · ')),
+                b ? t('урон {a}, здоровье {b}', {a: much({n: b.attack, of: b.of, per: b.per, slain: b.slain}, false, about.color), b: b.health}) : t('заклинание')].join(' · ')),
             ...words(about).map(line => h('p', {}, line)),
             h('p.duel-dim', {}, t('По цвету «{color}» бьёт на {n} сильнее.', {color: t(COLOR[OPPOSITE[about.color]]), n: rules.opposed})))
     }
@@ -248,7 +248,7 @@ function table(stage, rules, id, token, leave) {
             side.cards--
             side.supply[COLORS.indexOf(card.color)] -= card.cost
             if (card.beast) {
-                side.lanes[e.lane] = {card: e.card, attack: card.beast.attack, health: card.beast.health, fresh: !card.beast.swift}
+                side.lanes[e.lane] = {card: e.card, attack: card.beast.attack, health: card.beast.health, fresh: !card.beast.swift, slain: 0}
                 draw()
                 at(e.side, e.lane).classList.add('arrive')
                 await wait(500)
@@ -294,6 +294,13 @@ function table(stage, rules, id, token, leave) {
             pop(at(e.side, e.lane), n)
             if (back) at(e.side, e.lane).classList.add('arrive')
             await wait(480)
+        } else if (e.ev === 'betray') {
+            // Towards its own keeper.
+            at(e.side, e.lane).classList.add(e.side === view.seat ? 'lunge-left' : 'lunge-right')
+            await wait(220)
+        } else if (e.ev === 'slain') {
+            side.lanes[e.lane].slain = e.slain
+            draw()
         } else if (e.ev === 'hold') {
             const place = at(e.side, e.lane)
             place.append(h('span.duel-fired', {}, t('Держится')))

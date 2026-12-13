@@ -143,11 +143,11 @@ fn duels_end_and_cards_are_kept() {
 }
 
 fn rule(on: Trigger, act: Act) -> Rule {
-    Rule { on, act, when: None }
+    Rule { on, act, when: None, many: 1 }
 }
 
 fn n(n: i32) -> Amount {
-    Amount { n, cost: 0, of: None, per: 1 }
+    Amount { n, cost: 0, of: None, per: 1, slain: 0 }
 }
 
 /// `still`, with these cards (and no others) and the first in hand.
@@ -163,11 +163,11 @@ fn own(cards: Vec<(Beast, Vec<Rule>)>) -> State {
 
 fn put(s: &mut State, side: usize, lane: usize, card: usize) {
     let b = s.cards[card].beast.unwrap();
-    s.sides[side].lanes[lane] = Some(Afloat { card, attack: b.attack, health: b.health, fresh: false, shaken: false });
+    s.sides[side].lanes[lane] = Some(Afloat { card, attack: b.attack, health: b.health, fresh: false, shaken: false, slain: 0 });
 }
 
 const fn body(attack: i32, health: i32) -> Beast {
-    Beast { attack, of: None, per: 1, health, armor: 0, swift: false, pierce: false, splash: false, restless: false }
+    Beast { attack, of: None, per: 1, slain: 0, health, armor: 0, swift: false, pierce: false, splash: false, restless: false, leech: false }
 }
 
 #[test]
@@ -192,7 +192,7 @@ fn triggers_go_off() {
 
 #[test]
 fn an_amount_grows_with_a_supply() {
-    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeSleep, by: Amount { n: 2, cost: 0, of: Some(Hue::Is(Color::Yellow)), per: 2 } })])]);
+    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeSleep, by: Amount { n: 2, cost: 0, of: Some(Hue::Is(Color::Yellow)), per: 2, slain: 0 } })])]);
     s.sides[0].hand = vec![0];
     s.sides[0].supply[Color::Yellow as usize] = 7;
     s.act(play(0)).unwrap();
@@ -484,4 +484,102 @@ fn a_restless_ghost_bears_one_hit() {
     assert_eq!(blow(&mut s), (false, Some(-2), SLEEP)); // dead
     assert_eq!(blow(&mut s), (true, Some(-2), SLEEP - 4)); // stays, but bars no way
     assert_eq!(blow(&mut s), (false, None, SLEEP - 8));
+}
+
+#[test]
+fn another_dead_is_seen_by_all_the_living() {
+    let sees = || vec![rule(Trigger::Loss, Act::Might { to: Target::Own, by: n(1) })];
+    let mut s = own(vec![(body(3, 9), sees()), (body(0, 2), sees())]);
+    put(&mut s, 0, 0, 0);
+    put(&mut s, 1, 0, 1); // dies: its own death isn't another's
+    put(&mut s, 0, 1, 0);
+    put(&mut s, 1, 4, 0);
+    s.moon = 3;
+    s.act(PASS).unwrap();
+    let attack = |side: usize, lane: usize| s.sides[side].lanes[lane].as_ref().unwrap().attack;
+    assert_eq!((attack(0, 0), attack(0, 1), attack(1, 4), attack(1, 0)), (4, 4, 4, 0));
+}
+
+#[test]
+fn the_killed_are_counted_own_and_enemy() {
+    let per = |slain| Amount { slain, ..n(0) };
+    let all = rule(Trigger::Strike, Act::Hit { to: Target::Everyone, by: n(2) });
+    let mut s = own(vec![
+        (Beast { slain: 3, ..body(2, 9) }, vec![all, rule(Trigger::Strike, Act::Heal { to: Target::MySleep, by: per(5) })]),
+        (body(0, 2), vec![]),
+    ]);
+    s.sides[0].sleep = 10;
+    put(&mut s, 0, 0, 0);
+    for (side, lane) in [(1, 0), (0, 1), (1, 2)] {
+        put(&mut s, side, lane, 1);
+    }
+    s.moon = 3;
+    let ev = s.act(PASS).unwrap();
+    // One by the blow, two by the rule, one of them its own side's; the next rule knows.
+    assert_eq!((s.sides[0].lanes[0].as_ref().unwrap().slain, s.attack(0, 0), s.sides[0].sleep), (3, 2 + 9, 25));
+    assert!(ev.contains(&Event::Slain { side: 0, lane: 0, slain: 1 }) && ev.contains(&Event::Slain { side: 0, lane: 0, slain: 3 }));
+
+    // A signal counts those of its rules before; a ghost gone keeps its count for its last word.
+    let mut s = own(vec![(body(0, 2), vec![])]);
+    let spell = card("x", None, vec![rule(Trigger::Play, Act::Hit { to: Target::Everyone, by: n(5) }), rule(Trigger::Play, Act::Heal { to: Target::MySleep, by: per(4) })]);
+    s.cards = Arc::new([(*s.cards).clone(), vec![Card { cost: 0, ..spell }]].concat());
+    s.sides[0].sleep = 10;
+    (0..2).for_each(|side| put(&mut s, side, 5, 0));
+    s.sides[0].hand = vec![1];
+    s.act(Action::Play { hand: 0, lane: None }).unwrap();
+    assert_eq!(s.sides[0].sleep, 18);
+}
+
+#[test]
+fn a_ghost_gone_knows_whom_it_killed() {
+    let mut s = own(vec![(body(0, 2), vec![rule(Trigger::Fade, Act::Heal { to: Target::MySleep, by: Amount { slain: 4, ..n(0) } })])]);
+    put(&mut s, 0, 0, 0);
+    s.sides[0].sleep = 10;
+    let ghost = s.sides[0].lanes[0].as_mut().unwrap();
+    (ghost.health, ghost.slain) = (-1, 2);
+    s.sides[0].hand = vec![0];
+    s.act(play(0)).unwrap();
+    assert_eq!(s.sides[0].sleep, 18);
+}
+
+#[test]
+fn several_of_the_strongest_and_the_weakest() {
+    for (to, hurt) in [(Target::Strongest, [0, 3]), (Target::Weakest, [1, 2])] {
+        let mut s = own(vec![(body(0, 9), vec![Rule { many: 2, ..rule(Trigger::Play, Act::Hit { to, by: n(1) }) }]), (body(0, 8), vec![]), (body(0, 5), vec![])]);
+        for (lane, card) in [(0, 1), (1, 2), (2, 2), (3, 1), (4, 1)] {
+            put(&mut s, 1, lane, card);
+        }
+        s.sides[0].hand = vec![0];
+        let ev = s.act(play(5)).unwrap();
+        let lanes: Vec<usize> = ev.iter().filter_map(|e| if let Event::Health { side: 1, lane, .. } = e { Some(*lane) } else { None }).collect();
+        assert_eq!(lanes, hurt, "{to:?}");
+    }
+}
+
+#[test]
+fn the_betrayed_are_struck_by_their_own() {
+    let mut s = own(vec![(body(0, 9), vec![rule(Trigger::Play, Act::Betray { to: Target::Foes })]), (body(4, 9), vec![]), (body(1, 9), vec![rule(Trigger::While, Act::Guard { by: n(1) })])]);
+    put(&mut s, 1, 1, 1);
+    put(&mut s, 1, 2, 2);
+    put(&mut s, 1, 3, 1);
+    s.sides[1].lanes[3].as_mut().unwrap().health = -1; // ghosts don't
+    s.sides[0].hand = vec![0];
+    s.act(play(0)).unwrap();
+    assert_eq!((s.sides[1].sleep, s.sides[0].sleep), (SLEEP - 3, SLEEP));
+}
+
+#[test]
+fn a_leech_heals_by_the_harm_done() {
+    // Of a blow of 6: what the beast had and, through it, what the sleep lost; up to its own health.
+    for (pierce, foe, healed) in [(false, 2, 2), (true, 2, 6), (false, 9, 6), (false, 0, 6)] {
+        let mut s = own(vec![(Beast { leech: true, pierce, ..body(6, 9) }, vec![]), (body(0, foe), vec![])]);
+        put(&mut s, 0, 0, 0);
+        if foe > 0 {
+            put(&mut s, 1, 0, 1);
+        }
+        s.moon = 3;
+        s.sides[0].lanes[0].as_mut().unwrap().health = 1;
+        s.act(PASS).unwrap();
+        assert_eq!(health(&s, 0, 0), Some(1 + healed), "{pierce} {foe}");
+    }
 }

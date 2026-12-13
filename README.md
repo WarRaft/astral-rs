@@ -66,11 +66,15 @@ at the moment; with `splash` it strikes every enemy beast, the sleep only
 through an empty lane. `near` and `aside` are one's own and the enemies in
 the lanes beside.
 
-- Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`, `fade`; a signal
+- Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`, `fade`, `loss` (another's death,
+  of either side); a signal
   has only `play`.
 - Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`,
   `kill` (the living of no more health than `by`, with no damage), `fade`
-  (ghosts only).
+  (ghosts only), `betray` (they strike their own keeper's sleep; no `by`).
+- `"many": 2` in a rule: two of the `strongest` or the `weakest`.
+- `"slain": 3` in a `by` or a beast's `attack`: 3 more for each it has
+  killed (`Afloat.slain`). `leech` in a beast: heals by its blow's harm.
 - The dead stay in their lane with a `health` of 0 or less: `death`; the
   card is spent only on `fade`.
 - A deck's entry is `{color, slot, card, trait}`: `trait` for beasts only, six

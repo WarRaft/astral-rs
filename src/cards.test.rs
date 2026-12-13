@@ -5,7 +5,7 @@ fn num(n: i32, cost: i32) -> Num {
 }
 
 fn by(n: i32, cost: i32) -> Amount {
-    Amount { n, cost, of: None, per: 1 }
+    Amount { n, cost, of: None, per: 1, slain: 0 }
 }
 
 fn plan(beast: Option<Body>, rules: Vec<Rule>) -> Plan {
@@ -43,8 +43,8 @@ fn opposites_are_pairs() {
 
 #[test]
 fn a_place_is_the_price_the_strength_and_the_emotion() {
-    let body = Body { attack: by(1, 1), health: num(-9, 4), armor: num(-1, 1), swift: false, pierce: false, splash: false };
-    let plan = plan(Some(body), vec![Rule { on: Trigger::Play, act: Act::Hit { to: Target::Foes, by: by(2, 2) }, when: None }]);
+    let body = Body { attack: by(1, 1), health: num(-9, 4), armor: num(-1, 1), swift: false, pierce: false, splash: false, leech: false };
+    let plan = plan(Some(body), vec![Rule { on: Trigger::Play, act: Act::Hit { to: Target::Foes, by: by(2, 2) }, when: None, many: 1 }]);
     let seen = |slot| {
         let (c, mood) = (plan.at(place(Color::Red, slot)), place(Color::Red, slot).mood());
         let b = c.beast.unwrap();
@@ -63,7 +63,7 @@ fn a_place_is_the_price_the_strength_and_the_emotion() {
 #[test]
 fn nonsense_is_refused_strength_is_not() {
     let strong = num(99, GROWTH);
-    let body = Body { attack: by(99, GROWTH), health: strong, armor: strong, swift: true, pierce: true, splash: true };
+    let body = Body { attack: by(99, GROWTH), health: strong, armor: strong, swift: true, pierce: true, splash: true, leech: false };
     let top = plan(Some(body), vec![]);
     assert!(top.check().is_ok());
     assert_eq!(top.at(place(Color::Red, 12)).beast.unwrap().attack, MOST);
@@ -73,19 +73,19 @@ fn nonsense_is_refused_strength_is_not() {
         (Trigger::Play, Act::Draw { by: Amount { of: Some(Hue::Own), per: 0, ..by(1, 0) } }),
         (Trigger::Play, Act::Draw { by: by(1, GROWTH + 1) }),
     ] {
-        assert!(plan(None, vec![Rule { on, act, when: None }]).check().is_err(), "{act:?}");
+        assert!(plan(None, vec![Rule { on, act, when: None, many: 1 }]).check().is_err(), "{act:?}");
     }
     let might = Act::Might { to: Target::Near, by: by(1, 0) };
     let guard = Act::Guard { by: by(1, 0) };
     for (on, act, fine) in [(Trigger::While, might, true), (Trigger::While, guard, true), (Trigger::Turn, guard, false), (Trigger::While, Act::Draw { by: by(1, 0) }, false)] {
-        assert_eq!(plan(Some(body), vec![Rule { on, act, when: None }]).check().is_ok(), fine, "{on:?} {act:?}");
+        assert_eq!(plan(Some(body), vec![Rule { on, act, when: None, many: 1 }]).check().is_ok(), fine, "{on:?} {act:?}");
     }
-    assert!(plan(None, vec![Rule { on: Trigger::While, act: might, when: None }]).check().is_err());
+    assert!(plan(None, vec![Rule { on: Trigger::While, act: might, when: None, many: 1 }]).check().is_err());
 }
 
 #[test]
 fn a_trait_gives_and_takes() {
-    let body = Body { attack: by(4, 0), health: num(10, 0), armor: num(0, 0), swift: true, pierce: false, splash: false };
+    let body = Body { attack: by(4, 0), health: num(10, 0), armor: num(0, 0), swift: true, pierce: false, splash: false, leech: false };
     let bare = plan(Some(body), vec![]).at(place(Color::Green, 1));
     let seen = |n| bare.clone().with(Some(n)).beast.unwrap();
     assert_eq!((seen(0).attack, seen(0).health), (3, 15));
