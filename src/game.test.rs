@@ -1,17 +1,17 @@
 use super::*;
 use crate::bot;
-use crate::cards::{Beast, Num, When};
+use crate::cards::{Beast, Gender, Hue, Num, When};
 
 /// The deck's cards as they were made here: numbers of the test's own.
 fn card(name: &str, beast: Option<Beast>, rules: Vec<Rule>) -> Card {
-    Card { name: name.into(), suit: Suit::Earth, cost: 4, beast, rules, art: None }
+    Card { name: name.into(), color: Color::Red, cost: 4, beast, rules, gender: Gender::M, art: None }
 }
 
 fn id(s: &State, name: &str) -> usize {
     s.cards.iter().position(|c| c.name == name).unwrap()
 }
 
-/// Side 0 to move, the beam out of the way in lane 3, plenty of supplies.
+/// Side 0 to move, the moon out of the way in lane 3, plenty of supplies.
 fn still(hand: &[&str]) -> State {
     let mut s = State::stock(1);
     s.cards = Arc::new(vec![
@@ -20,21 +20,21 @@ fn still(hand: &[&str]) -> State {
         card("ram", Some(Beast { pierce: true, ..body(4, 4) }), vec![]),
         card("bug", Some(Beast { armor: 1, ..body(3, 9) }), vec![]),
         card("spark", None, vec![rule(Trigger::Play, Act::Hit { to: Target::Across, by: n(4) })]),
-        card("dew", None, vec![rule(Trigger::Play, Act::Heal { to: Target::MyLamp, by: n(4) })]),
-        card("lie", None, vec![rule(Trigger::Play, Act::Hit { to: Target::FoeLamp, by: n(3) })]),
+        card("dew", None, vec![rule(Trigger::Play, Act::Heal { to: Target::MySleep, by: n(4) })]),
+        card("lie", None, vec![rule(Trigger::Play, Act::Hit { to: Target::FoeSleep, by: n(3) })]),
     ]);
     for side in &mut s.sides {
         (side.deck, side.spent, side.hand) = (vec![], vec![], vec![]);
     }
     s.side = 0;
     s.turn = 1;
-    s.beam = 3;
+    s.moon = 3;
     s.sides[0].supply = [9; 6];
     s.sides[0].hand = hand.iter().map(|n| id(&s, n)).collect();
     s
 }
 
-const PASS: Action = Action::Stock { suit: Suit::Fire };
+const PASS: Action = Action::Stock { color: Color::Orange };
 
 fn play(lane: usize) -> Action {
     Action::Play { hand: 0, lane: Some(lane) }
@@ -44,54 +44,54 @@ fn play(lane: usize) -> Action {
 fn a_new_beast_waits_a_swift_one_fights() {
     let mut s = still(&["walrus"]);
     s.act(play(0)).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME);
-    assert_eq!(s.sides[0].supply[Suit::Earth as usize], 5);
+    assert_eq!(s.sides[1].sleep, SLEEP);
+    assert_eq!(s.sides[0].supply[Color::Red as usize], 5);
     s.act(PASS).unwrap();
-    s.beam = 3;
+    s.moon = 3;
     s.act(PASS).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME - 3);
+    assert_eq!(s.sides[1].sleep, SLEEP - 3);
 
     let mut s = still(&["fox"]);
     s.act(play(0)).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME - 3);
+    assert_eq!(s.sides[1].sleep, SLEEP - 3);
 }
 
 #[test]
-fn the_beam_armor_and_pierce() {
+fn the_moon_armor_and_pierce() {
     let mut s = still(&[]);
-    s.beam = 0;
+    s.moon = 0;
     let (ram, bug, fox) = (id(&s, "ram"), id(&s, "bug"), id(&s, "fox"));
     put(&mut s, 0, 0, ram);
     put(&mut s, 1, 0, bug);
-    // 4 + 2 by the beam − 1 armour = 5 of 9.
+    // 4 + 2 by the moon − 1 armour = 5 of 9.
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, 4);
-    assert_eq!(s.sides[1].flame, FLAME);
+    assert_eq!(s.sides[1].sleep, SLEEP);
 
     let mut s = still(&[]);
     put(&mut s, 0, 1, ram);
     put(&mut s, 1, 1, fox);
     s.act(PASS).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME - 1);
+    assert_eq!(s.sides[1].sleep, SLEEP - 1);
 }
 
 #[test]
 fn the_opposite_element_is_hit_harder() {
-    for (suit, left) in [(Suit::Earth, 9), (Suit::Fire, 9), (Suit::Air, 7)] {
+    for (color, left) in [(Color::Red, 9), (Color::Orange, 9), (Color::Green, 7)] {
         let mut s = still(&["spark"]);
         let mut cards = (*s.cards).clone();
-        cards[0].suit = suit;
+        cards[0].color = color;
         s.cards = Arc::new(cards);
         put(&mut s, 0, 0, 2);
         put(&mut s, 1, 0, 0);
         s.sides[0].lanes[0].as_mut().unwrap().attack = 3;
         s.act(PASS).unwrap();
-        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left, "a blow on {suit:?}");
+        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left, "a blow on {color:?}");
         s.act(PASS).unwrap();
         s.sides[0].lanes[0] = None;
         s.act(play(0)).unwrap();
-        let spark = if suit == Suit::Air { 6 } else { 4 };
-        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left - spark, "a signal on {suit:?}");
+        let spark = if color == Color::Green { 6 } else { 4 };
+        assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, left - spark, "a signal on {color:?}");
     }
 }
 
@@ -115,9 +115,9 @@ fn what_is_not_allowed_changes_nothing() {
 }
 
 #[test]
-fn a_lamp_out_ends_it() {
+fn a_sleep_out_ends_it() {
     let mut s = still(&["lie"]);
-    s.sides[1].flame = 3;
+    s.sides[1].sleep = 3;
     let ev = s.act(Action::Play { hand: 0, lane: None }).unwrap();
     assert_eq!(ev.last(), Some(&Event::Over { winner: 0 }));
     assert!(s.moves().is_empty());
@@ -173,30 +173,30 @@ const fn body(attack: i32, health: i32) -> Beast {
 #[test]
 fn triggers_go_off() {
     let mut s = own(vec![
-        (body(3, 9), vec![rule(Trigger::Kill, Act::Might { to: Target::Own, by: n(2) }), rule(Trigger::Strike, Act::Heal { to: Target::MyLamp, by: n(1) })]),
+        (body(3, 9), vec![rule(Trigger::Kill, Act::Might { to: Target::Own, by: n(2) }), rule(Trigger::Strike, Act::Heal { to: Target::MySleep, by: n(1) })]),
         (body(1, 3), vec![rule(Trigger::Death, Act::Hit { to: Target::Foes, by: n(4) })]),
-        (body(1, 9), vec![rule(Trigger::Hurt, Act::Supply { foe: false, suit: Some(Suit::Air), by: n(3) })]),
+        (body(1, 9), vec![rule(Trigger::Hurt, Act::Supply { foe: false, color: Some(Hue::Is(Color::Green)), by: n(3) })]),
     ]);
-    s.sides[0].flame = 10;
+    s.sides[0].sleep = 10;
     put(&mut s, 0, 0, 0);
     put(&mut s, 1, 0, 1);
     put(&mut s, 0, 1, 0);
     put(&mut s, 1, 1, 2);
-    let fog = s.sides[1].supply[Suit::Air as usize];
+    let fog = s.sides[1].supply[Color::Green as usize];
     s.act(PASS).unwrap();
     let first = s.sides[0].lanes[0].as_ref().unwrap();
     assert_eq!((first.attack, first.health), (5, 5)); // killed: +2; the death's 4
-    assert_eq!(s.sides[0].flame, 12); // two struck
-    assert_eq!(s.sides[1].supply[Suit::Air as usize], fog + 3 + 1); // hurt once, and the turn's 1
+    assert_eq!(s.sides[0].sleep, 12); // two struck
+    assert_eq!(s.sides[1].supply[Color::Green as usize], fog + 3 + 1); // hurt once, and the turn's 1
 }
 
 #[test]
 fn an_amount_grows_with_a_supply() {
-    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeLamp, by: Amount { n: 2, cost: 0, of: Some(Suit::Water), per: 2 } })])]);
+    let mut s = own(vec![(body(0, 5), vec![rule(Trigger::Play, Act::Hit { to: Target::FoeSleep, by: Amount { n: 2, cost: 0, of: Some(Hue::Is(Color::Yellow)), per: 2 } })])]);
     s.sides[0].hand = vec![0];
-    s.sides[0].supply[Suit::Water as usize] = 7;
+    s.sides[0].supply[Color::Yellow as usize] = 7;
     s.act(play(0)).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME - 5);
+    assert_eq!(s.sides[1].sleep, SLEEP - 5);
 }
 
 /// Two that heal themselves and hurt all whenever hurt: without the
@@ -219,13 +219,13 @@ fn an_endless_chain_is_cut() {
 }
 
 #[test]
-fn splash_strikes_all_beasts_the_lamp_only_through_an_empty_lane() {
+fn splash_strikes_all_beasts_the_sleep_only_through_an_empty_lane() {
     let mut s = own(vec![
-        (Beast { splash: true, ..body(3, 9) }, vec![rule(Trigger::Kill, Act::Heal { to: Target::MyLamp, by: n(1) })]),
+        (Beast { splash: true, ..body(3, 9) }, vec![rule(Trigger::Kill, Act::Heal { to: Target::MySleep, by: n(1) })]),
         (body(1, 5), vec![]),
         (body(1, 2), vec![]),
     ]);
-    s.sides[0].flame = 10;
+    s.sides[0].sleep = 10;
     put(&mut s, 0, 0, 0);
     put(&mut s, 1, 0, 1);
     put(&mut s, 1, 1, 2);
@@ -234,42 +234,66 @@ fn splash_strikes_all_beasts_the_lamp_only_through_an_empty_lane() {
     s.act(PASS).unwrap();
     assert_eq!(s.sides[1].lanes[0].as_ref().unwrap().health, 2);
     assert!(s.sides[1].lanes[1].is_none() && s.sides[1].lanes[2].is_none());
-    assert_eq!(s.sides[1].flame, FLAME);
-    assert_eq!(s.sides[0].flame, 11); // one strike, however many it killed
+    assert_eq!(s.sides[1].sleep, SLEEP);
+    assert_eq!(s.sides[0].sleep, 11); // one strike, however many it killed
 
     open.sides[1].lanes[0] = None;
     open.act(PASS).unwrap();
-    assert_eq!(open.sides[1].flame, FLAME - 3);
+    assert_eq!(open.sides[1].sleep, SLEEP - 3);
     assert!(open.sides[1].lanes[1].is_none());
 }
 
 #[test]
 fn an_attack_follows_a_supply() {
-    let mut s = own(vec![(Beast { of: Some(Suit::Water), per: 2, ..body(1, 9) }, vec![])]);
+    let mut s = own(vec![(Beast { of: Some(Hue::Is(Color::Yellow)), per: 2, ..body(1, 9) }, vec![])]);
     put(&mut s, 0, 0, 0);
     assert_eq!(s.attack(0, 0), 5); // 1 + 9 / 2
-    s.sides[0].supply[Suit::Water as usize] = 3;
+    s.sides[0].supply[Color::Yellow as usize] = 3;
     s.act(PASS).unwrap();
-    assert_eq!(s.sides[1].flame, FLAME - 2);
+    assert_eq!(s.sides[1].sleep, SLEEP - 2);
 }
 
 #[test]
 fn a_condition_is_looked_at_once_the_price_is_paid() {
     let lit = |when| {
-        let hit = Act::Hit { to: Target::FoeLamp, by: n(5) };
+        let hit = Act::Hit { to: Target::FoeSleep, by: n(5) };
         let mut s = own(vec![(body(0, 5), vec![Rule { when: Some(when), ..rule(Trigger::Play, hit) }])]);
         let mut card = s.cards[0].clone();
         card.cost = 4;
         s.cards = Arc::new(vec![card]);
         s.sides[0].hand = vec![0];
-        s.sides[1].supply[Suit::Air as usize] = 4;
+        s.sides[1].supply[Color::Green as usize] = 4;
         s.act(play(0)).unwrap(); // Earth: 9 − 4 = 5 left
-        s.sides[1].flame < FLAME
+        s.sides[1].sleep < SLEEP
     };
-    let when = |more, n| When { suit: Suit::Earth, more, than: Num { n, cost: 0 }, foe: None };
+    let when = |more, n| When { color: Hue::Own, more, than: Num { n, cost: 0 }, foe: None };
     assert!(lit(when(true, 4)));
     assert!(!lit(when(true, 5)) && !lit(when(false, 5)));
     assert!(lit(when(false, 6)));
-    assert!(lit(When { foe: Some(Suit::Air), ..when(true, 99) }));
-    assert!(!lit(When { foe: Some(Suit::Air), ..when(false, 0) }));
+    assert!(lit(When { foe: Some(Hue::Opposite), ..when(true, 99) }));
+    assert!(!lit(When { foe: Some(Hue::Opposite), ..when(false, 0) }));
+}
+
+#[test]
+fn near_and_aside_are_the_lanes_beside() {
+    let mut s = own(vec![
+        (body(0, 9), vec![
+            rule(Trigger::Turn, Act::Might { to: Target::Near, by: n(1) }),
+            rule(Trigger::Turn, Act::Hit { to: Target::Aside, by: n(2) }),
+        ]),
+        (body(0, 9), vec![]),
+    ]);
+    s.side = 1;
+    put(&mut s, 0, 2, 0);
+    for lane in [0, 1, 3, 5] {
+        put(&mut s, 0, lane, 1);
+    }
+    for lane in 0..LANES {
+        put(&mut s, 1, lane, 1);
+    }
+    s.act(PASS).unwrap();
+    let attack = |lane: usize| s.sides[0].lanes[lane].as_ref().unwrap().attack;
+    assert_eq!([0, 1, 2, 3, 5].map(attack), [0, 1, 0, 1, 0]);
+    let health: Vec<i32> = s.sides[1].lanes.iter().flatten().map(|b| b.health).collect();
+    assert_eq!(health, [9, 7, 9, 7, 9, 9]);
 }

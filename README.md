@@ -1,7 +1,7 @@
-# Два маяка
+# Чужой сон
 
-A browser duel of six elements, lanes, creatures and signals: two lighthouse
-keepers over one strait. An original game (its rules, cards and pictures
+A browser duel: two dreamers in one dream, its creatures made of emotions,
+six colors, six lanes. Who wakes first has lost. An original game (its rules, cards and pictures
 its own), made to be a page of the site (`../website-rs`); tried here
 first.
 
@@ -9,15 +9,16 @@ first.
   another). Against the machine, or two by a link (a second tab is a
   second player).
 - **Test:** `cargo test`. **Balance:** `cargo run --release --example balance`
-  (the bot against itself: the first's wins, each card's and each slot's;
-  then with cards in slots by chance).
+  (the bot against itself: with the game's deck, then with decks by chance:
+  how often a side wins with a card, an emotion, a slot in its deck).
 
 ## Code
 
-- `cards.json`: the game's own cards and their usual slots. A new one goes
+- `cards.json`: the game's own cards and their `place` in its deck. A new one goes
   at the end (decks name them by place): make it in the editor, take its
-  JSON, add `slot`.
-- `src/cards.rs`: what a card is: numbers and rules (below); `Plan::at` a slot,
+  JSON.
+- `moods.json`: what each color adds at each of its three strengths.
+- `src/cards.rs`: what a card is: numbers and rules (below); `Plan::at` a place,
   `Plan::check`.
 - `src/game.rs`: the rules: state + action → events. Deterministic by seed.
 - `src/bot.rs`: the machine: one move ahead, sees what a player sees.
@@ -25,36 +26,44 @@ first.
 - `src/main.rs`: the local server only (the feature `server`).
 - `public/js/pages/duel.mjs` the page, `duel-cards.mjs` the deck and the
   card editor, `duel-card.mjs` a card's face and words (made of its
-  rules), `duel-art.mjs` the pictures (SVG, by the card's number; a card
+  rules), `duel-art.mjs` the pictures (SVG, by the card's `art`; a card
   without one gets a sign made of its name), `public/css/duel.css`.
 - `public/js/dom.mjs`, `i18n.mjs`: stand-ins for the site's own.
-- `CARD.md`: the 2016 prototype's card notes, for reference; the game
-  doesn't use them.
+- `CARD.md`: the mechanics still to do.
 
 ## Rules of a card
 
-A card is made without a price (a plan). Its element has 12 slots in the
-deck, one card in each; the slot is the price, and the card's numbers are
-`{"n": 2, "cost": 1}`: 2 and half the price (`cost` counts halves), so the
-same card is cheap and weak in one slot, dear and strong in another.
+A card is made with neither price nor color (a plan). A place of the deck
+gives both: one of six colors and a slot, 1 to 12, one card in each; 24
+cards in a deck, the same card in three places at most.
 
-The elements are three pairs of opposites. Aristotle's: fire (hot, dry)
-and water (cold, wet); air (hot, wet) and earth (cold, dry). The
-alchemists': the sun and the moon. A blow or a
-signal is 2 stronger against the opposite element's beast.
+The slot is the price, and the card's numbers are `{"n": 2, "cost": 1}`:
+2 and half the price (`cost` counts halves).
 
-`{"on": trigger, "do": act, "to": target, "by": {"n": 2, "cost": 2, "of": "water", "per": 3}}`:
-2 and the price, and 1 more for each 3 of the owner's Water.
+The color is an emotion, by the slot weak (1-6), middling (7-10) or strong
+(11-12). It adds its word to the name and its own numbers and rules to
+whatever card is there (`moods.json`), so the same owl is a bored one or a
+terrible one. A strong one feeds the enemy its opposite: 2 to that supply.
+The opposites: red anger and green fear, yellow joy and blue sorrow,
+orange trust and violet disgust. A blow or a signal is 2 stronger against
+the opposite color's beast.
 
-A rule may have an `"if"`: `{"suit": "sun", "more": true, "foe": "moon"}`
-(the owner's Sun more than the enemy's Moon) or `"than": {"n": 3}` in
-place of `foe`; looked at once the card's price is paid. A beast's attack
-may grow with a supply too (`of`, `per`), as that is at the moment; with
-`splash` it strikes every enemy beast, the lamp only through an empty lane.
+`{"on": trigger, "do": act, "to": target, "by": {"n": 2, "cost": 2, "of": "own", "per": 3}}`:
+2 and the price, and 1 more for each 3 the owner has of the supply `of`.
+A color in a rule is `own` (that of the card's place), `opposite`, or one
+by name.
+
+A rule may have an `"if"`: `{"color": "own", "more": true, "foe": "opposite"}`
+(more of the owner's color than the enemy has of its opposite) or
+`"than": {"n": 3}` in place of `foe`; looked at once the card's price is
+paid. A beast's attack may grow with a supply too (`of`, `per`), as that is
+at the moment; with `splash` it strikes every enemy beast, the sleep only
+through an empty lane. `near` and `aside` are one's own and the enemies in
+the lanes beside.
 
 - Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
   has only `play`.
-- Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `beam`.
+- Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`.
 - Triggers wait in one line, first come, first served: always the same
   outcome. A chain is cut at 60, so a card that sets itself off can't
   hang the server.
@@ -65,7 +74,7 @@ the server checks them. The machine plays the player's deck.
 
 ## Into the site
 
-1. `two-lighthouses = { path = "../astral-rs", default-features = false }`.
+1. `anothers-dream = { path = "../astral-rs", default-features = false }`.
 2. One `Rooms` in the server; `/api/duel…` handed to `Rooms::handle`
    (the seat's token is the header `X-Duel`).
 3. The four `pages/duel*.mjs` modules and `duel.css` copied as they are, a route

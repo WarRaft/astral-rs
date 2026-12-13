@@ -8,7 +8,7 @@ use hyper_util::rt::TokioIo;
 use std::convert::Infallible;
 use std::path::{Component, Path};
 use std::sync::Arc;
-use two_lighthouses::rooms::{self, Rooms};
+use anothers_dream::rooms::{self, Rooms};
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {

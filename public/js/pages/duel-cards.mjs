@@ -1,13 +1,13 @@
 import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {SUITS, SUIT, OPPOSITE, GROWS, ON, DO, TO, at, face, much, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, ON, DO, TO, at, face, mood, much, title, words} from './duel-card.mjs'
 
 // The cards: the deck put together, one's own cards made. Kept in the
-// browser: `own` the plans by a key, `deck` what's in each slot
-// ("fire-3": "s0", the game's first, or "o<key>", one's own); none: the
+// browser: `own` the plans by a key, `deck` what's in each place
+// ("red-3": "s0", the game's first, or "o<key>", one's own); none: the
 // game's deck.
 
-const KEY = 'duel-deck'
+const KEY = 'dream-deck'
 
 function load() {
     try {
@@ -17,43 +17,51 @@ function load() {
     return {own: before(), deck: null}
 }
 
-/** One's cards made before there were slots: their numbers as they were. */
+/** One's cards made when they had an element: the emotions' colors in its place. */
 function before() {
+    const colors = {fire: 'red', water: 'green', air: 'orange', earth: 'violet', sun: 'yellow', moon: 'blue'}
+    const targets = {my_lamp: 'my_sleep', foe_lamp: 'foe_sleep'}
     try {
-        const suits = {light: 'fire', tide: 'water', iron: 'earth', fog: 'air'}
-        const {own} = JSON.parse(localStorage.getItem('duel-cards'))
-        return Object.fromEntries(Object.entries(own).map(([k, {cost, beast: b, rules = [], ...card}]) => [k, {
-            ...card,
-            suit: suits[card.suit],
-            beast: b && {...b, attack: {n: b.attack}, health: {n: b.health}, armor: {n: b.armor ?? 0}},
-            rules: rules.map(r => ({
-                ...r,
-                ...(r.suit && {suit: suits[r.suit]}),
-                ...(r.by?.of && {by: {...r.by, of: suits[r.by.of]}}),
-            })),
-        }]))
+        const {own} = JSON.parse(localStorage.getItem('duel-deck'))
+        return Object.fromEntries(Object.entries(own).map(([k, {suit, beast, rules = [], name}]) => {
+            const hue = s => s === suit ? 'own' : colors[s] === OPPOSITE[colors[suit]] ? 'opposite' : colors[s]
+            const fed = by => by.of ? {...by, of: hue(by.of)} : by
+            return [k, {
+                name, gender: 'm',
+                beast: beast && {...beast, attack: fed(beast.attack)},
+                rules: rules.map(({suit: s, ...r}) => ({
+                    ...r,
+                    ...(r.do === 'beam' && {do: 'moon'}),
+                    ...(r.do === 'supply' && {color: s ? hue(s) : null}),
+                    ...(targets[r.to] && {to: targets[r.to]}),
+                    ...(r.by && {by: fed(r.by)}),
+                    ...(r.if && {if: {
+                        color: hue(r.if.suit), more: r.if.more,
+                        ...(r.if.foe ? {foe: hue(r.if.foe)} : {than: r.if.than}),
+                    }}),
+                })),
+            }]
+        }))
     } catch {
         return {}
     }
 }
 
 const keep = v => localStorage.setItem(KEY, JSON.stringify(v))
-const ours = rules => Object.fromEntries(rules.cards.map((c, i) => [`${c.suit}-${c.slot}`, `s${i}`]))
+const ours = rules => Object.fromEntries(rules.cards.flatMap((c, i) => c.place ? [[`${c.place.color}-${c.place.slot}`, `s${i}`]] : []))
 
 function plan(v, rules, key) {
-    const n = Number(key.slice(1))
-    if (key[0] === 'o') return v.own[key.slice(1)]
-    return rules.cards[n] && {...rules.cards[n], art: n}
+    return key[0] === 'o' ? v.own[key.slice(1)] : rules.cards[Number(key.slice(1))]
 }
 
-/** What's in the slots, less what's no more (or of another element now). */
-const slots = (v, rules) => Object.fromEntries(Object.entries(v.deck ?? ours(rules))
-    .filter(([place, key]) => plan(v, rules, key)?.suit === place.split('-')[0]))
+/** What's in the places, less what's no more. */
+const slots = (v, rules) => Object.fromEntries(Object.entries(v.deck ?? ours(rules)).filter(([, key]) => plan(v, rules, key)))
 
 /** The deck as the server takes it. */
 export function deck(rules) {
     const v = load()
     return Object.entries(slots(v, rules)).map(([place, key]) => ({
+        color: place.split('-')[0],
         slot: Number(place.split('-')[1]),
         card: key[0] === 's' ? Number(key.slice(1)) : v.own[key.slice(1)],
     }))
@@ -62,7 +70,7 @@ export function deck(rules) {
 export function cardsPage(stage, rules, leave) {
     const v = load()
     const [least, most] = rules.deck
-    let suit = SUITS[0]
+    let color = COLORS[0]
     let picked = null // a card's key
     let from = null // the slot it's picked from
     let wrong = ''
@@ -91,7 +99,7 @@ export function cardsPage(stage, rules, leave) {
         /** The picked card into a slot; from a slot, the two change places. */
         const put = place => {
             if (!from && now[place] !== picked && used(picked) >= rules.copies) {
-                wrong = t('Одна карта занимает не больше {n} слотов.', {n: rules.copies})
+                wrong = t('Одна карта занимает не больше {n} мест.', {n: rules.copies})
                 return list()
             }
             const next = {...now}
@@ -104,42 +112,49 @@ export function cardsPage(stage, rules, leave) {
         }
 
         const slot = n => {
-            const place = `${suit}-${n}`
+            const place = `${color}-${n}`
             const key = now[place]
             const ghost = !key && picked
             const shown = key ?? picked
             return h(`button.duel-slot${ghost ? '.ghost' : ''}${from === place ? '.picked' : ''}`, {
-                type: 'button', disabled: !shown, 'aria-label': t('Слот {n}', {n}),
+                type: 'button', disabled: !shown, 'aria-label': t('Место {n}', {n}),
                 onclick: () => picked && from !== place ? put(place) : pick(key, place),
-            }, shown ? face(at(plan(v, rules, shown), n)) : h('i', {}, n))
+            }, shown ? face(at(plan(v, rules, shown), color, n)) : h('i', {}, n))
         }
 
         const all = [
             ...Object.entries(v.own).map(([k, c]) => [`o${k}`, c]),
-            ...rules.cards.map((c, i) => [`s${i}`, {...c, art: i}]),
-        ].filter(([, c]) => c.suit === suit)
+            ...rules.cards.map((c, i) => [`s${i}`, c]),
+        ]
+        /** A card of no place yet: its own name; its numbers of the fourth slot. */
+        const bare = card => {
+            const el = face(at(card, color, 4))
+            el.querySelector('.duel-name').textContent = t(card.name)
+            el.querySelector('.duel-cost').remove()
+            return el
+        }
         const item = ([key, card]) => {
             const n = used(key)
             return h('div', {},
                 h(`button.duel-plan${picked === key && !from ? '.picked' : ''}`, {type: 'button', onclick: () => pick(key)},
-                    face(at(card, card.slot ?? 4))),
-                h('div.duel-used', {}, n ? t('в слотах: {n}', {n}) : t('не в колоде')))
+                    bare(card)),
+                h('div.duel-used', {}, n ? t('мест: {n}', {n}) : t('не в колоде')))
         }
 
         const card = picked && plan(v, rules, picked)
-        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом слот. Слот задаёт цену и силу карты.')))
-            : h(`div.duel-about.${suit}`, {},
-                h('b', {}, t(card.name)),
+        const about = !card ? h('div.duel-about', {}, h('p', {}, t('Выберите карту, потом место. Цвет даёт ей чувство, номер — цену и силу.')))
+            : h(`div.duel-about.${color}`, {},
+                h('b', {}, from ? title(at(card, from.split('-')[0], Number(from.split('-')[1]))) : t(card.name)),
                 ...lines(card).map(line => h('p', {}, line)),
                 h('div.duel-buttons', {},
-                    from && tool(t('Убрать из слота'), () => {
+                    from && tool(t('Убрать с места'), () => {
                         const next = {...now}
                         delete next[from]
                         set(next)
                     }),
                     picked[0] === 'o' && tool(t('Изменить'), () => edit(picked.slice(1), structuredClone(card))),
                     tool(t('Своя на основе'), () => {
-                        const {slot: _, art: __, ...copy} = structuredClone(card)
+                        const {place: _, art: __, ...copy} = structuredClone(card)
                         edit(null, {...copy, name: `${card.name} 2`.slice(0, 40)})
                     }),
                     picked[0] === 'o' && tool(t('Удалить'), e => {
@@ -157,24 +172,36 @@ export function cardsPage(stage, rules, leave) {
         stage.replaceChildren(h('div.duel-cards', {},
             h('div.duel-top', {},
                 h('h2', {}, t('Карты и колода')),
-                h('span', {class: right ? '' : 'hurt', role: 'status'}, t('В колоде: {n}, нужно от {least} до {most}', {n: total, least, most})),
+                h('span', {class: right ? '' : 'hurt', role: 'status'}, t('В колоде: {n} из {most}', {n: total, most})),
                 tool(t('Готово'), leave)),
-            h('div.duel-tabs', {}, ...SUITS.map(s => h(`button.${s}`, {
-                type: 'button', 'aria-pressed': `${s === suit}`,
+            h('div.duel-tabs', {}, ...COLORS.map(s => h(`button.${s}`, {
+                type: 'button', 'aria-pressed': `${s === color}`,
                 onclick: () => {
-                    suit = s
-                    picked = from = null
+                    color = s
+                    // The card picked stays: it may go to any color.
                     wrong = ''
                     list()
                 },
-            }, `${t(SUIT[s])} · ${Object.keys(now).filter(p => p.startsWith(s)).length}`))),
-            h('p.duel-dim', {}, t('Антагонист: {suit}. По нему удары и заклинания сильнее на {n}.', {suit: t(SUIT[OPPOSITE[suit]]), n: rules.opposed})),
-            h('div.duel-slots', {}, ...Array.from({length: rules.slots}, (_, i) => slot(i + 1))),
+            }, `${t(COLOR[s])} · ${Object.keys(now).filter(p => p.startsWith(s)).length}`))),
+            h('p.duel-dim', {}, t('Чувство: {feeling}. Антагонист: {color}, {foe}. По нему удары и заклинания сильнее на {n}.', {
+                feeling: t(FEELING[color]), color: t(COLOR[OPPOSITE[color]]), foe: t(FEELING[OPPOSITE[color]]), n: rules.opposed,
+            })),
+            h(`div.duel-strengths.${color}`, {}, ...rules.strengths.map((last, i) => {
+                const first = (rules.strengths[i - 1] ?? 0) + 1
+                const m = mood(color, last)
+                const adds = [
+                    m.attack && `${t('урон')} +${m.attack}`, m.health && `${t('здоровье')} +${m.health}`, m.armor && `${t('броня')} +${m.armor}`,
+                    ...words({beast: {}, rules: m.beast, color}),
+                ].filter(Boolean)
+                return h('div.duel-strength', {style: `--many: ${last - first + 1}`},
+                    h('p', {}, h('b', {}, t(m.names[0])), ` ${first}–${last}. ${adds.join('; ')}`),
+                    ...Array.from({length: last - first + 1}, (_, k) => slot(first + k)))
+            })),
             h('p.hurt', {role: 'alert'}, wrong),
             about,
             h('div.duel-buttons', {},
                 h('button.main', {type: 'button', onclick: () => edit(null, blank())}, t('Создать карту')),
-                tool(t('Очистить слоты стихии'), () => set(Object.fromEntries(Object.entries(now).filter(([p]) => !p.startsWith(suit))))),
+                tool(t('Очистить цвет'), () => set(Object.fromEntries(Object.entries(now).filter(([p]) => !p.startsWith(color))))),
                 tool(t('Колода игры'), () => set(null))),
             h('div.duel-picks', {}, ...all.map(item))))
         scrollTo(0, top)
@@ -187,15 +214,16 @@ export function cardsPage(stage, rules, leave) {
             ...words({...card, beast: b && {...b, of: null, armor: b.armor?.n || b.armor?.cost ? b.armor : null}})]
     }
 
-    const blank = () => ({name: t('Новая карта'), suit, beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false, splash: false}, rules: []})
+    const blank = () => ({name: t('Новая карта'), gender: 'f', beast: {attack: {n: 1, cost: 1}, health: {n: 2, cost: 3}, armor: {n: 0}, swift: false, pierce: false, splash: false}, rules: []})
 
     /** The editor; `key` null: a new one. */
     function edit(key, card) {
         delete card.art
+        card.gender ??= 'm'
         card.rules ??= []
         if (card.beast) card.beast = {swift: false, pierce: false, splash: false, ...card.beast, armor: card.beast.armor ?? {n: 0}}
         let beast = card.beast ?? blank().beast // kept while it's a signal
-        const slot = {n: 4} // the one it's shown in
+        const slot = {n: 4, color} // the place it's shown in
         const shown = h('div.duel-shown.big')
         const said = h('ul.duel-formula')
         const code = h('textarea', {rows: 6, spellcheck: 'false', 'aria-label': t('Карта как JSON')})
@@ -209,15 +237,15 @@ export function cardsPage(stage, rules, leave) {
             v.own[k] = card
             if (key) v.deck = now
             keep(v)
-            suit = card.suit
-            // Ready to be put in a slot.
+            color = slot.color
+            // Ready to be put in a place.
             picked = `o${k}`
             from = null
             list()
         }})
 
         function show() {
-            shown.replaceChildren(face(at(card, slot.n)))
+            shown.replaceChildren(face(at(card, slot.color, slot.n)))
             said.replaceChildren(...lines(card).map(line => h('li', {}, line)))
             code.value = JSON.stringify(card)
         }
@@ -250,7 +278,7 @@ export function cardsPage(stage, rules, leave) {
 
         /** A number's part of a supply. */
         const fed = by => [
-            field('+ от запаса', select({'': 'нет', ...SUIT}, by.of ?? '', x => {
+            field('+ от запаса', select({'': 'нет', ...HUE}, by.of ?? '', x => {
                 if (x) Object.assign(by, {of: x, per: by.per ?? 2})
                 else { delete by.of; delete by.per }
             }, true)),
@@ -260,15 +288,15 @@ export function cardsPage(stage, rules, leave) {
         /** "If my supply is more or less than a number, or than the enemy's". */
         function condition(r) {
             const w = r.if
-            const pick = field('Если мой запас', select({'': 'без условия', ...SUIT}, w?.suit ?? '', x => {
+            const pick = field('Если мой запас', select({'': 'без условия', ...HUE}, w?.color ?? '', x => {
                 if (!x) delete r.if
-                else if (w) w.suit = x
-                else r.if = {suit: x, more: true, foe: OPPOSITE[x]}
+                else if (w) w.color = x
+                else r.if = {color: x, more: true, foe: x === 'own' ? 'opposite' : x === 'opposite' ? 'own' : OPPOSITE[x]}
             }, true))
             if (!w) return [pick]
             return [pick,
                 field('Сравнить', select({more: 'больше', less: 'меньше'}, w.more ? 'more' : 'less', x => w.more = x === 'more')),
-                field('Чем', select({'': 'число', ...Object.fromEntries(SUITS.map(s => [s, `${t('у врага')}: ${t(SUIT[s])}`]))}, w.foe ?? '', x => {
+                field('Чем', select({'': 'число', ...Object.fromEntries(Object.entries(HUE).map(([s, name]) => [s, `${t('у врага')}: ${t(name)}`]))}, w.foe ?? '', x => {
                     if (x) { w.foe = x; delete w.than }
                     else { delete w.foe; w.than = {n: 3} }
                 }, true)),
@@ -279,18 +307,18 @@ export function cardsPage(stage, rules, leave) {
             const by = r.by
             const change = make => {
                 const fresh = {on: r.on, do: make, ...(r.if && {if: r.if})}
-                if (make !== 'beam') fresh.by = by ?? {n: 1}
-                if (['hit', 'heal', 'might'].includes(make)) fresh.to = r.to && !(make === 'might' && r.to.endsWith('lamp')) ? r.to : make === 'hit' ? 'across' : 'own'
-                if (make === 'supply') Object.assign(fresh, {foe: false, suit: null})
+                if (make !== 'moon') fresh.by = by ?? {n: 1}
+                if (['hit', 'heal', 'might'].includes(make)) fresh.to = r.to && !(make === 'might' && r.to.endsWith('sleep')) ? r.to : make === 'hit' ? 'across' : 'own'
+                if (make === 'supply') Object.assign(fresh, {foe: false, color: null})
                 card.rules[i] = fresh
             }
-            const to = r.do === 'might' ? Object.fromEntries(Object.entries(TO).filter(([k]) => !k.endsWith('lamp'))) : TO
+            const to = r.do === 'might' ? Object.fromEntries(Object.entries(TO).filter(([k]) => !k.endsWith('sleep'))) : TO
             return h('fieldset', {},
                 card.beast && field('Когда', select(ON, r.on, x => r.on = x)),
                 field('Что', select(DO, r.do, change, true)),
                 r.to && field('Кому', select(to, r.to, x => r.to = x)),
                 r.do === 'supply' && field('Чей', select({mine: 'свой', foe: 'чужой'}, r.foe ? 'foe' : 'mine', x => r.foe = x === 'foe')),
-                r.do === 'supply' && field('Какой', select({'': 'каждый', ...SUIT}, r.suit ?? '', x => r.suit = x || null)),
+                r.do === 'supply' && field('Какой', select({'': 'каждый', ...HUE}, r.color ?? '', x => r.color = x || null)),
                 ...(by ? grown('Сколько', by) : []),
                 ...(by ? fed(by) : []),
                 ...condition(r),
@@ -305,7 +333,7 @@ export function cardsPage(stage, rules, leave) {
                         card.name = e.target.value
                         show()
                     }})),
-                    field('Стихия', select(SUIT, card.suit, x => card.suit = x)),
+                    field('Род', select({m: 'он', f: 'она', n: 'оно', p: 'они'}, card.gender, x => card.gender = x)),
                     field('Вид', select({beast: 'существо', signal: 'заклинание'}, b ? 'beast' : 'signal', x => {
                         if (x === 'beast') card.beast = beast
                         else {
@@ -315,7 +343,7 @@ export function cardsPage(stage, rules, leave) {
                         }
                     }, true))),
                 b && h('div.duel-fields', {}, ...grown('Урон', b.attack), ...fed(b.attack), ...grown('Здоровье', b.health), ...grown('Броня', b.armor),
-                    field('Атакует сразу', tick('swift')), field('Лишний урон в маяк', tick('pierce')), field('Сплэш', tick('splash'))),
+                    field('Атакует сразу', tick('swift')), field('Лишний урон в сон', tick('pierce')), field('Сплэш', tick('splash'))),
                 h('h3', {}, t('Навыки')),
                 ...card.rules.map(rule),
                 card.rules.length < 6 && h('button', {type: 'button', onclick: () => {
@@ -335,13 +363,13 @@ export function cardsPage(stage, rules, leave) {
         }})
         stage.replaceChildren(h('div.duel-editor', {},
             h('div', {}, h('h2', {}, key ? t('Изменить карту') : t('Новая карта')), form),
-            h('div.duel-side', {}, shown, field('Как она в слоте от 1 до 12', range), said, field('Карта как JSON', code),
+            h('div.duel-side', {}, shown, field('Какой она будет: цвет', select(COLOR, slot.color, x => slot.color = x)), field('и место от 1 до 12', range), said, field('Карта как JSON', code),
                 h('button', {type: 'button', onclick: () => {
                     try {
                         const got = JSON.parse(code.value)
-                        if (!got.name || !SUITS.includes(got.suit)) throw 0
-                        at(got, 1)
-                        delete got.slot
+                        if (!got.name) throw 0
+                        at(got, 'red', 1)
+                        delete got.place
                         edit(key, got)
                     } catch {
                         bad.textContent = t('Это не карта')

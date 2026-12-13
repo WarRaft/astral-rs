@@ -1,38 +1,61 @@
 //! A card is data: its numbers, and rules "on a trigger, do this to that,
-//! so much". It's made as a `Plan`, without a price: the slot of the deck
-//! it's put in (1 to 12, of its own element) is its price, and its numbers
-//! grow with it (`Plan::at`); the rules of the game know only the `Card`
-//! that comes out. The game's own plans are `cards.json`, the same form
-//! the editor makes; the page makes a card's words of it.
+//! so much". It's made as a `Plan`, with neither price nor color: the
+//! place of the deck it's put in gives both. A place is a color and a slot,
+//! 1 to 12: the slot is the price, and the card's numbers grow with it;
+//! the color, weak, middling or strong by the slot, is an emotion
+//! (`Mood`), that adds its own to whatever card is there. `Plan::at` makes
+//! of these the `Card` the rules of the game know. The game's own plans
+//! are `cards.json`, the emotions `moods.json`; the page makes a card's
+//! words of it.
 
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Suit {
-    Fire,
-    Water,
-    Air,
-    Earth,
-    Sun,
-    Moon,
+pub enum Color {
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Orange,
+    Violet,
 }
 
-pub const SUITS: [Suit; 6] = [Suit::Fire, Suit::Water, Suit::Air, Suit::Earth, Suit::Sun, Suit::Moon];
+pub const COLORS: [Color; 6] =
+    [Color::Red, Color::Green, Color::Yellow, Color::Blue, Color::Orange, Color::Violet];
 
-impl Suit {
-    /// The element with neither of its qualities (Aristotle's: fire is hot
-    /// and dry, water cold and wet, air hot and wet, earth cold and dry);
-    /// and the alchemists' gold and silver, the sun and the moon.
-    pub fn opposite(self) -> Suit {
+impl Color {
+    /// Anger and fear, joy and sorrow, trust and disgust.
+    pub fn opposite(self) -> Color {
         match self {
-            Suit::Fire => Suit::Water,
-            Suit::Water => Suit::Fire,
-            Suit::Air => Suit::Earth,
-            Suit::Earth => Suit::Air,
-            Suit::Sun => Suit::Moon,
-            Suit::Moon => Suit::Sun,
+            Color::Red => Color::Green,
+            Color::Green => Color::Red,
+            Color::Yellow => Color::Blue,
+            Color::Blue => Color::Yellow,
+            Color::Orange => Color::Violet,
+            Color::Violet => Color::Orange,
+        }
+    }
+}
+
+/// A color a rule speaks of: a plan has none of its own, so it may say
+/// "that of the place I'm in".
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hue {
+    Own,
+    Opposite,
+    #[serde(untagged)]
+    Is(Color),
+}
+
+impl Hue {
+    pub fn of(self, own: Color) -> Color {
+        match self {
+            Hue::Own => own,
+            Hue::Opposite => own.opposite(),
+            Hue::Is(color) => color,
         }
     }
 }
@@ -66,13 +89,17 @@ pub enum Target {
     /// The enemy of most health; of equal ones the leftmost.
     Strongest,
     Weakest,
-    MyLamp,
-    FoeLamp,
+    /// One's own in the lanes beside.
+    Near,
+    /// The enemies in the lanes beside.
+    Aside,
+    MySleep,
+    FoeSleep,
 }
 
 impl Target {
-    fn lamp(self) -> bool {
-        matches!(self, Target::MyLamp | Target::FoeLamp)
+    fn sleep(self) -> bool {
+        matches!(self, Target::MySleep | Target::FoeSleep)
     }
 }
 
@@ -106,7 +133,7 @@ pub struct Amount {
     #[serde(default, skip_serializing_if = "none")]
     pub cost: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub of: Option<Suit>,
+    pub of: Option<Hue>,
     #[serde(default = "one")]
     pub per: i32,
 }
@@ -133,10 +160,10 @@ pub enum Act {
     /// Attack up (or down).
     Might { to: Target, by: Amount },
     /// A supply (none named: each) up or down, one's own or the enemy's.
-    Supply { foe: bool, suit: Option<Suit>, by: Amount },
+    Supply { foe: bool, color: Option<Hue>, by: Amount },
     Draw { by: Amount },
-    /// The beam turns to this (the chosen) lane.
-    Beam,
+    /// The moon turns to this (the chosen) lane.
+    Moon,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -149,16 +176,16 @@ pub struct Rule {
     pub when: Option<When>,
 }
 
-/// The owner's supply of `suit` more (or less) than a number, or than the
+/// The owner's supply of `color` more (or less) than a number, or than the
 /// enemy's of `foe`; equal is neither.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct When {
-    pub suit: Suit,
+    pub color: Hue,
     pub more: bool,
     #[serde(default)]
     pub than: Num,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub foe: Option<Suit>,
+    pub foe: Option<Hue>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -166,7 +193,7 @@ pub struct Beast {
     pub attack: i32,
     /// And one more for each `per` of its owner's `of`, as that is now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub of: Option<Suit>,
+    pub of: Option<Hue>,
     #[serde(default = "one")]
     pub per: i32,
     pub health: i32,
@@ -176,7 +203,7 @@ pub struct Beast {
     /// Fights the turn it's played.
     #[serde(default)]
     pub swift: bool,
-    /// What's left of a blow that kills goes on to the lamp.
+    /// What's left of a blow that kills goes on to the sleep.
     #[serde(default)]
     pub pierce: bool,
     /// Strikes every enemy beast, not only the one across.
@@ -188,12 +215,13 @@ pub struct Beast {
 #[derive(Clone, PartialEq, Eq, Debug, Serialize)]
 pub struct Card {
     pub name: String,
-    pub suit: Suit,
+    pub color: Color,
     pub cost: i32,
     /// None: a signal, done once and gone.
     pub beast: Option<Beast>,
     pub rules: Vec<Rule>,
-    /// Its picture: the game's own plan it is.
+    pub gender: Gender,
+    /// Its picture, if it has one.
     pub art: Option<usize>,
 }
 
@@ -212,20 +240,56 @@ pub struct Body {
     pub splash: bool,
 }
 
+/// Of the name, for the emotion's word before it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Gender {
+    M,
+    F,
+    N,
+    /// Many.
+    P,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Plan {
     pub name: String,
-    pub suit: Suit,
+    pub gender: Gender,
     #[serde(default)]
     pub beast: Option<Body>,
     #[serde(default)]
     pub rules: Vec<Rule>,
 }
 
-/// The game's own plan, and the slot it's in unless one moves it.
+/// What an emotion of one strength adds to a card.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Mood {
+    /// The card's word: of he, she, it, they.
+    pub names: [String; 4],
+    /// To a beast's numbers.
+    #[serde(default)]
+    pub attack: i32,
+    #[serde(default)]
+    pub health: i32,
+    #[serde(default)]
+    pub armor: i32,
+    pub beast: Vec<Rule>,
+    pub signal: Vec<Rule>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Place {
+    pub color: Color,
+    pub slot: i32,
+}
+
+/// The game's own plan; the place it has in the game's deck, if it's there.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Own {
-    pub slot: i32,
+    #[serde(default)]
+    pub place: Option<Place>,
+    #[serde(default)]
+    pub art: Option<usize>,
     #[serde(flatten)]
     pub plan: Plan,
 }
@@ -235,19 +299,34 @@ pub const MOST: i32 = 99;
 pub const SLOTS: i32 = 12;
 /// A number grows by no more halves of the price than this.
 pub const GROWTH: i32 = 6;
+/// The last slot of each strength: six weak, four middling, two strong.
+pub const STRENGTHS: [i32; 3] = [6, 10, SLOTS];
+
+impl Place {
+    pub fn check(self) -> bool {
+        (1..=SLOTS).contains(&self.slot)
+    }
+
+    pub fn mood(self) -> &'static Mood {
+        let strength = STRENGTHS.iter().position(|&last| self.slot <= last).unwrap_or(2);
+        &MOODS[self.color as usize][strength]
+    }
+}
 
 impl Act {
     fn by(&mut self) -> Option<&mut Amount> {
         match self {
             Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Might { by, .. } | Act::Supply { by, .. } | Act::Draw { by } => Some(by),
-            Act::Beam => None,
+            Act::Moon => None,
         }
     }
 }
 
 impl Plan {
-    pub fn at(&self, slot: i32) -> Card {
-        let rules = self.rules.iter().map(|&rule| {
+    pub fn at(&self, place: Place) -> Card {
+        let (slot, mood) = (place.slot, place.mood());
+        let added = if self.beast.is_some() { &mood.beast } else { &mood.signal };
+        let rules = self.rules.iter().chain(added).map(|&rule| {
             let mut rule = rule;
             let least = if matches!(rule.act, Act::Might { .. } | Act::Supply { .. }) { -MOST } else { 0 };
             if let Some(by) = rule.act.by() {
@@ -263,14 +342,15 @@ impl Plan {
         });
         Card {
             name: self.name.clone(),
-            suit: self.suit,
+            gender: self.gender,
+            color: place.color,
             cost: slot,
             beast: self.beast.map(|b| Beast {
-                attack: b.attack.num().at(slot).clamp(if b.attack.of.is_some() { -MOST } else { 0 }, MOST),
+                attack: (b.attack.num().at(slot) + mood.attack).clamp(if b.attack.of.is_some() { -MOST } else { 0 }, MOST),
                 of: b.attack.of,
                 per: b.attack.per,
-                health: b.health.at(slot).clamp(1, MOST),
-                armor: b.armor.at(slot).clamp(0, MOST),
+                health: (b.health.at(slot) + mood.health).clamp(1, MOST),
+                armor: (b.armor.at(slot) + mood.armor).clamp(0, MOST),
                 swift: b.swift,
                 pierce: b.pierce,
                 splash: b.splash,
@@ -302,8 +382,8 @@ impl Plan {
         }
         for rule in &self.rules {
             let mut act = rule.act;
-            if matches!(act, Act::Might { to, .. } if to.lamp()) {
-                return Err("У маяка нет урона");
+            if matches!(act, Act::Might { to, .. } if to.sleep()) {
+                return Err("У сна нет урона");
             }
             if act.by().is_some_and(|by| !by.check()) || rule.when.is_some_and(|w| !w.than.check()) {
                 return Err("Величина навыка вне пределов");
@@ -314,13 +394,13 @@ impl Plan {
 }
 
 impl Card {
-    /// What a signal needs a lane for: an enemy there, one's own, the beam.
+    /// What a signal needs a lane for: an enemy there, one's own, the moon.
     pub fn aims(&self) -> [bool; 3] {
         let has = |f: &dyn Fn(Act) -> bool| self.rules.iter().any(|r| f(r.act));
         let to = |t: Target| {
             has(&|a| matches!(a, Act::Hit { to, .. } | Act::Heal { to, .. } | Act::Might { to, .. } if to == t))
         };
-        [to(Target::Across), to(Target::Own), has(&|a| a == Act::Beam)]
+        [to(Target::Across), to(Target::Own), has(&|a| a == Act::Moon)]
     }
 }
 
@@ -328,9 +408,18 @@ impl Card {
 pub static STOCK: LazyLock<Vec<Own>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../cards.json")).expect("cards.json"));
 
-/// A deck's card: the game's plan `n` in a slot.
-pub fn stock(n: usize, slot: i32) -> Card {
-    Card { art: Some(n), ..STOCK[n].plan.at(slot) }
+/// The emotions, by color (as in `COLORS`) and strength.
+pub static MOODS: LazyLock<[[Mood; 3]; COLORS.len()]> =
+    LazyLock::new(|| serde_json::from_str(include_str!("../moods.json")).expect("moods.json"));
+
+/// The game's plan `n` in a place.
+pub fn stock(n: usize, place: Place) -> Card {
+    Card { art: STOCK[n].art, ..STOCK[n].plan.at(place) }
+}
+
+/// The game's own deck: its plans that have a place.
+pub fn deck() -> impl Iterator<Item = (usize, Place)> {
+    STOCK.iter().enumerate().filter_map(|(n, own)| Some((n, own.place?)))
 }
 
 #[cfg(test)]

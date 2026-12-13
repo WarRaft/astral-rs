@@ -1,102 +1,100 @@
-//! The bot against itself: `cargo run --release --example balance`: how
-//! often the first to move wins, how long a duel is, how often whoever
-//! played a card won. With the game's deck, then (`slots`) with each
-//! card in a slot by chance: whether cards are fair wherever they're put.
-//! A card played when losing (a heal) looks worse there than it is, so
-//! last what it's worth: how often a side with five more of it wins.
+//! The bot against itself: `cargo run --release --example balance`. How
+//! often the first to move wins and how long a duel is, with the game's
+//! deck and with decks by chance (any card in any place); of these, how
+//! often a side wins that has a card, a color of a strength, a slot in
+//! its deck: what's in the deck, not what was played (a heal is played
+//! when losing).
 
 use std::sync::Arc;
-use two_lighthouses::cards::{Card, SLOTS, STOCK, SUITS, stock};
-use two_lighthouses::game::{Event, State};
+use anothers_dream::cards::{COLORS, Card, Place, SLOTS, STOCK, STRENGTHS, stock};
+use anothers_dream::game::State;
 
-const N: u64 = 20_000;
+const N: u64 = 60_000;
+const DECK: usize = 24;
 
-/// Each element's cards in slots by chance.
-fn shuffled(seed: u64) -> Vec<Card> {
-    let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-    let mut random = |n: usize| {
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        (x >> 16) as usize % n
-    };
-    let mut cards = vec![];
-    for suit in SUITS {
-        let mut slots: Vec<i32> = (1..=SLOTS).collect();
-        for (n, _) in STOCK.iter().enumerate().filter(|(_, own)| own.plan.suit == suit) {
-            cards.push(stock(n, slots.swap_remove(random(slots.len()))));
-        }
-    }
-    cards
-}
+struct Random(u64);
 
-fn run(make: impl Fn(u64) -> State) {
-    let (mut first, mut turns) = (0, 0);
-    let mut by_card = vec![(0u32, 0u32); STOCK.len()];
-    let mut by_slot = vec![(0u32, 0u32); SLOTS as usize + 1];
-    for seed in 0..N {
-        let mut s = make(seed);
-        let opener = s.side;
-        let mut played = vec![];
-        while s.winner.is_none() {
-            for e in s.act(two_lighthouses::bot::choose(&s)).unwrap() {
-                if let Event::Play { side, card, .. } = e {
-                    played.push((side, card));
-                }
-            }
-        }
-        let winner = s.winner.unwrap();
-        first += (winner == opener) as u32;
-        turns += s.turn;
-        played.sort();
-        played.dedup();
-        for (side, card) in played {
-            let card = &s.cards[card];
-            for (n, won) in [&mut by_card[card.art.unwrap()], &mut by_slot[card.cost as usize]] {
-                *n += 1;
-                *won += (side == winner) as u32;
-            }
-        }
+impl Random {
+    fn to(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 >> 16) as usize % n
     }
-    println!("first wins {:.1}%, {:.1} turns", 100.0 * first as f64 / N as f64, turns as f64 / N as f64);
-    let line = |(n, won): (u32, u32)| format!("{:5.1}% of {n:5}", 100.0 * won as f64 / n.max(1) as f64);
-    for (own, t) in STOCK.iter().zip(by_card) {
-        println!("{}  {} {:?}", line(t), own.plan.name, own.plan.suit);
+
+    /// `n` of these, by chance.
+    fn some<T>(&mut self, mut all: Vec<T>, n: usize) -> Vec<T> {
+        (0..n).map(|_| all.swap_remove(self.to(all.len()))).collect()
     }
-    for (slot, t) in by_slot.into_iter().enumerate().skip(1) {
-        println!("{}  slot {slot}", line(t));
+
+    fn deck(&mut self) -> Vec<(usize, Place)> {
+        // As many of each strength as a player would: the dear are few.
+        let of = |from: i32, to: i32| COLORS.iter().flat_map(move |&color| (from..=to).map(move |slot| Place { color, slot })).collect::<Vec<_>>();
+        let [weak, middling, strong] = STRENGTHS;
+        let mut places = self.some(of(1, weak), 15);
+        places.extend(self.some(of(weak + 1, middling), 7));
+        places.extend(self.some(of(middling + 1, strong), 2));
+        self.some((0..STOCK.len()).collect(), DECK).into_iter().zip(places).collect()
     }
 }
 
-/// Side 0's wins with `extra` more of a card in the game's deck.
-fn worth(n: usize, extra: usize) -> f64 {
-    const N: u64 = 6_000;
-    let cards: Arc<Vec<Card>> = Arc::new(STOCK.iter().enumerate().map(|(n, own)| stock(n, own.slot)).collect());
-    let deck: Vec<usize> = (0..cards.len()).collect();
-    let more = [deck.clone(), vec![n; extra]].concat();
-    let won = (0..N).filter(|&seed| {
-        let mut s = State::new(seed, cards.clone(), [more.clone(), deck.clone()]);
-        while s.winner.is_none() {
-            s.act(two_lighthouses::bot::choose(&s)).unwrap();
-        }
-        s.winner == Some(0)
-    });
-    100.0 * won.count() as f64 / N as f64
+fn play(mut s: State) -> (State, bool) {
+    let opener = s.side;
+    while s.winner.is_none() {
+        s.act(anothers_dream::bot::choose(&s)).unwrap();
+    }
+    let first = s.winner == Some(opener);
+    (s, first)
 }
 
 fn main() {
-    run(State::stock);
-    println!("\nslots by chance");
-    run(|seed| {
-        let (a, b) = (shuffled(seed * 2 + 1), shuffled(seed * 2 + 2));
-        let decks = [(0..a.len()).collect(), (a.len()..a.len() + b.len()).collect()];
-        State::new(seed, Arc::new([a, b].concat()), decks)
-    });
-
-    println!("\nfive more of a card");
-    let mut all: Vec<(f64, usize)> = (0..STOCK.len()).map(|n| (worth(n, 5), n)).collect();
-    all.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (won, n) in all {
-        println!("{won:5.1}%  {} {:?} {}", STOCK[n].plan.name, STOCK[n].plan.suit, STOCK[n].slot);
+    let (mut first, mut turns) = (0, 0);
+    for seed in 0..N / 6 {
+        let (s, f) = play(State::stock(seed));
+        first += f as u64;
+        turns += s.turn as u64;
     }
+    let all = (N / 6) as f64;
+    println!("the game's deck: first wins {:.1}%, {:.1} turns", 100.0 * first as f64 / all, turns as f64 / all);
+
+    let mut cards = vec![[0u32; 2]; STOCK.len()];
+    let mut moods = vec![[0u32; 2]; COLORS.len() * 3];
+    let mut slots = vec![[0u32; 2]; SLOTS as usize + 1];
+    (first, turns) = (0, 0);
+    for seed in 0..N {
+        let mut random = Random(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let decks = [random.deck(), random.deck()];
+        let made: Vec<Card> = decks.iter().flatten().map(|&(n, place)| stock(n, place)).collect();
+        let (s, f) = play(State::new(seed, Arc::new(made), [(0..DECK).collect(), (DECK..2 * DECK).collect()]));
+        first += f as u64;
+        turns += s.turn as u64;
+        for (side, deck) in decks.iter().enumerate() {
+            let won = (s.winner == Some(side)) as u32;
+            for &(n, place) in deck {
+                let strength = STRENGTHS.iter().position(|&l| place.slot <= l).unwrap();
+                for [of, wins] in [&mut cards[n], &mut moods[place.color as usize * 3 + strength], &mut slots[place.slot as usize]] {
+                    *of += 1;
+                    *wins += won;
+                }
+            }
+        }
+    }
+    println!("by chance: first wins {:.1}%, {:.1} turns", 100.0 * first as f64 / N as f64, turns as f64 / N as f64);
+    let show = |title: &str, mut rows: Vec<(String, [u32; 2])>, sort: bool| {
+        println!("\n{title}");
+        let share = |t: [u32; 2]| 100.0 * t[1] as f64 / t[0].max(1) as f64;
+        if sort {
+            rows.sort_by(|a, b| share(a.1).total_cmp(&share(b.1)));
+        }
+        for (name, t) in rows {
+            println!("{:5.1}%  {name}", share(t));
+        }
+    };
+    show("cards", STOCK.iter().zip(cards).map(|(own, t)| (own.plan.name.clone(), t)).collect(), true);
+    let word = |i: usize| {
+        let place = Place { color: COLORS[i / 3], slot: STRENGTHS[i % 3] };
+        format!("{} {:?}", place.mood().names[0], place.color)
+    };
+    show("emotions", moods.into_iter().enumerate().map(|(i, t)| (word(i), t)).collect(), false);
+    show("slots", slots.into_iter().enumerate().skip(1).map(|(i, t)| (i.to_string(), t)).collect(), false);
 }

@@ -8,24 +8,24 @@
 //!
 //! A turn: each supply +1, a card drawn, own beasts' `turn`; then one
 //! action (a card, or 2 of a supply stocked); then own beasts fight what's
-//! across in their lane, or the lamp. The beast in the beam's lane hits
+//! across in their lane, or the sleep. The beast in the moon's lane hits
 //! harder, whoever's it is; so does one whose element is the opposite of
-//! the beast's it hits; the beam moves a lane once both have gone.
+//! the beast's it hits; the moon moves a lane once both have gone.
 
-use crate::cards::{Act, Amount, Card, MOST, Rule, STOCK, SUITS, Suit, Target, Trigger, stock};
+use crate::cards::{Act, Amount, Card, MOST, Rule, COLORS, Color, Target, Trigger, deck, stock};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-pub const LANES: usize = 4;
-pub const FLAME: i32 = 30;
+pub const LANES: usize = 6;
+pub const SLEEP: i32 = 45;
 pub const HAND: usize = 7;
-pub const BEAM: i32 = 2;
+pub const MOON: i32 = 2;
 /// A supply stocked in place of a card.
 pub const FILL: i32 = 2;
 /// A blow or a signal of the opposite element is so much stronger.
 pub const OPPOSED: i32 = 2;
-/// From this turn the oil runs out: a lamp dims by itself, so a duel ends.
+/// From this turn the oil runs out: a sleep dims by itself, so a duel ends.
 pub const LATE: u32 = 40;
 /// Triggers that may go off in one action.
 pub const CHAIN: u32 = 60;
@@ -41,8 +41,8 @@ pub struct Afloat {
 
 #[derive(Clone, Debug)]
 pub struct Side {
-    pub flame: i32,
-    pub supply: [i32; SUITS.len()],
+    pub sleep: i32,
+    pub supply: [i32; COLORS.len()],
     pub hand: Vec<usize>,
     pub deck: Vec<usize>,
     pub spent: Vec<usize>,
@@ -54,7 +54,7 @@ pub struct Side {
 pub enum Action {
     /// `hand`: the card's place in the hand.
     Play { hand: usize, lane: Option<usize> },
-    Stock { suit: Suit },
+    Stock { color: Color },
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize)]
@@ -62,16 +62,16 @@ pub enum Action {
 pub enum Event {
     Turn { side: usize, turn: u32 },
     Play { side: usize, card: usize, lane: Option<usize> },
-    Stock { side: usize, suit: Suit },
+    Stock { side: usize, color: Color },
     Fight { side: usize, lane: usize },
     /// A card's trigger went off (not `play`: that's `Play`).
     Fire { side: usize, card: usize, lane: usize, on: Trigger },
-    Supply { side: usize, supply: [i32; SUITS.len()] },
+    Supply { side: usize, supply: [i32; COLORS.len()] },
     Attack { side: usize, lane: usize, attack: i32 },
     /// A beast's health now; 0 or less: dead.
     Health { side: usize, lane: usize, health: i32 },
-    Flame { side: usize, flame: i32 },
-    Beam { lane: usize },
+    Sleep { side: usize, sleep: i32 },
+    Moon { lane: usize },
     Over { winner: usize },
 }
 
@@ -81,7 +81,7 @@ pub struct State {
     /// Whose move.
     pub side: usize,
     pub turn: u32,
-    pub beam: usize,
+    pub moon: usize,
     right: bool,
     pub winner: Option<usize>,
     /// Every card of this duel; elsewhere a card is its place here.
@@ -103,15 +103,15 @@ struct Fired {
 impl State {
     /// Both with the game's own deck.
     pub fn stock(seed: u64) -> State {
-        let cards: Vec<Card> = STOCK.iter().enumerate().map(|(n, own)| stock(n, own.slot)).collect();
+        let cards: Vec<Card> = deck().map(|(n, place)| stock(n, place)).collect();
         let deck: Vec<usize> = (0..cards.len()).collect();
         State::new(seed, Arc::new(cards), [deck.clone(), deck])
     }
 
     pub fn new(seed: u64, cards: Arc<Vec<Card>>, decks: [Vec<usize>; 2]) -> State {
         let side = |spent| Side {
-            flame: FLAME,
-            supply: [2; SUITS.len()],
+            sleep: SLEEP,
+            supply: [2; COLORS.len()],
             hand: vec![],
             deck: vec![],
             spent,
@@ -121,7 +121,7 @@ impl State {
             sides: decks.map(side),
             side: 0,
             turn: 1,
-            beam: 0,
+            moon: 0,
             right: true,
             winner: None,
             cards,
@@ -130,16 +130,16 @@ impl State {
             fired: 0,
         };
         s.side = s.random(2);
-        s.beam = s.random(LANES);
+        s.moon = s.random(LANES);
         for side in 0..2 {
             for _ in 0..4 {
                 s.draw(side);
             }
         }
         // Going second is paid for (examples/balance.rs).
-        let (second, suit) = (1 - s.side, s.random(SUITS.len()));
-        let other = (suit + 1 + s.random(SUITS.len() - 1)) % SUITS.len();
-        s.sides[second].supply[suit] += 1;
+        let (second, color) = (1 - s.side, s.random(COLORS.len()));
+        let other = (color + 1 + s.random(COLORS.len() - 1)) % COLORS.len();
+        s.sides[second].supply[color] += 1;
         s.sides[second].supply[other] += 1;
         s.begin(&mut vec![]);
         s
@@ -173,8 +173,8 @@ impl State {
     }
 
     fn fits(&self, card: &Card, lane: Option<usize>) -> bool {
-        let [across, own, beam] = card.aims();
-        let aimed = card.beast.is_some() || across || own || beam;
+        let [across, own, moon] = card.aims();
+        let aimed = card.beast.is_some() || across || own || moon;
         let Some(lane) = lane else { return !aimed };
         if !aimed || lane >= LANES {
             return false;
@@ -184,7 +184,7 @@ impl State {
             return !there(self.side);
         }
         // Something of it has to land.
-        beam || across && there(1 - self.side) || own && there(self.side)
+        moon || across && there(1 - self.side) || own && there(self.side)
     }
 
     fn may(&self, action: Action) -> bool {
@@ -195,7 +195,7 @@ impl State {
                 let me = &self.sides[self.side];
                 me.hand.get(hand).is_some_and(|&c| {
                     let card = &self.cards[c];
-                    me.supply[card.suit as usize] >= card.cost && self.fits(card, lane)
+                    me.supply[card.color as usize] >= card.cost && self.fits(card, lane)
                 })
             }
         }
@@ -203,7 +203,7 @@ impl State {
 
     /// Everything the one to move may do.
     pub fn moves(&self) -> Vec<Action> {
-        let mut all: Vec<Action> = SUITS.iter().map(|&suit| Action::Stock { suit }).collect();
+        let mut all: Vec<Action> = COLORS.iter().map(|&color| Action::Stock { color }).collect();
         for hand in 0..self.sides[self.side].hand.len() {
             for lane in std::iter::once(None).chain((0..LANES).map(Some)) {
                 all.push(Action::Play { hand, lane });
@@ -223,16 +223,16 @@ impl State {
         let mut ev = vec![];
         self.fired = 0;
         match action {
-            Action::Stock { suit } => {
-                let n = &mut self.sides[side].supply[suit as usize];
+            Action::Stock { color } => {
+                let n = &mut self.sides[side].supply[color as usize];
                 *n = (*n + FILL).min(MOST);
-                ev.push(Event::Stock { side, suit });
+                ev.push(Event::Stock { side, color });
             }
             Action::Play { hand, lane } => {
                 let me = &mut self.sides[side];
                 let id = me.hand.remove(hand);
                 let card = &self.cards[id];
-                me.supply[card.suit as usize] -= card.cost;
+                me.supply[card.color as usize] -= card.cost;
                 ev.push(Event::Play { side, card: id, lane });
                 match (card.beast, lane) {
                     (Some(beast), Some(lane)) => {
@@ -270,7 +270,7 @@ impl State {
         }
         self.settle(ev);
         if self.turn >= LATE {
-            self.burn(side, 1 + (self.turn - LATE) as i32 / 4, ev);
+            self.stir(side, 1 + (self.turn - LATE) as i32 / 4, ev);
         }
     }
 
@@ -286,10 +286,10 @@ impl State {
             }
             let card = me.card;
             let Some(beast) = self.cards[card].beast else { continue };
-            let blow = self.attack(side, lane) + if self.beam == lane { BEAM } else { 0 };
+            let blow = self.attack(side, lane) + if self.moon == lane { MOON } else { 0 };
             ev.push(Event::Fight { side, lane });
             let foe = 1 - side;
-            // The one across first, or the lamp if there's none.
+            // The one across first, or the sleep if there's none.
             let mut struck = vec![lane];
             if beast.splash {
                 struck.extend((0..LANES).filter(|&l| l != lane));
@@ -297,13 +297,13 @@ impl State {
             let mut killed = false;
             for l in struck {
                 if self.sides[foe].lanes[l].is_some() {
-                    let over = self.hit(foe, l, blow, self.cards[card].suit, ev);
+                    let over = self.hit(foe, l, blow, self.cards[card].color, ev);
                     if beast.pierce && l == lane && over > 0 {
-                        self.burn(foe, over, ev);
+                        self.stir(foe, over, ev);
                     }
                     killed |= self.sides[foe].lanes[l].is_none();
                 } else if l == lane {
-                    self.burn(foe, blow, ev);
+                    self.stir(foe, blow, ev);
                 }
             }
             if killed {
@@ -314,23 +314,23 @@ impl State {
         }
     }
 
-    /// The beam a lane on, back from the ends.
+    /// The moon a lane on, back from the ends.
     fn sweep(&mut self, ev: &mut Vec<Event>) {
-        if self.beam == 0 {
+        if self.moon == 0 {
             self.right = true;
-        } else if self.beam == LANES - 1 {
+        } else if self.moon == LANES - 1 {
             self.right = false;
         }
-        self.beam = if self.right { self.beam + 1 } else { self.beam - 1 };
-        ev.push(Event::Beam { lane: self.beam });
+        self.moon = if self.right { self.moon + 1 } else { self.moon - 1 };
+        ev.push(Event::Moon { lane: self.moon });
     }
 
     /// A beast hit; how much of the blow was more than it took to kill it.
-    fn hit(&mut self, side: usize, lane: usize, n: i32, from: Suit, ev: &mut Vec<Event>) -> i32 {
+    fn hit(&mut self, side: usize, lane: usize, n: i32, from: Color, ev: &mut Vec<Event>) -> i32 {
         let s = &mut self.sides[side];
         let Some(beast) = &mut s.lanes[lane] else { return 0 };
         let card = &self.cards[beast.card];
-        let opposed = if n > 0 && from.opposite() == card.suit { OPPOSED } else { 0 };
+        let opposed = if n > 0 && from.opposite() == card.color { OPPOSED } else { 0 };
         let n = n + opposed - card.beast.map_or(0, |b| b.armor);
         if n <= 0 {
             return 0;
@@ -346,18 +346,18 @@ impl State {
         -health
     }
 
-    /// A lamp weaker by `n` (less than 0: stronger, up to `FLAME`).
-    fn burn(&mut self, side: usize, n: i32, ev: &mut Vec<Event>) {
+    /// A sleep weaker by `n` (less than 0: stronger, up to `SLEEP`).
+    fn stir(&mut self, side: usize, n: i32, ev: &mut Vec<Event>) {
         if self.winner.is_some() {
             return;
         }
-        let flame = (self.sides[side].flame - n).clamp(0, FLAME);
-        if flame == self.sides[side].flame {
+        let sleep = (self.sides[side].sleep - n).clamp(0, SLEEP);
+        if sleep == self.sides[side].sleep {
             return;
         }
-        self.sides[side].flame = flame;
-        ev.push(Event::Flame { side, flame });
-        if flame == 0 {
+        self.sides[side].sleep = sleep;
+        ev.push(Event::Sleep { side, sleep });
+        if sleep == 0 {
             self.winner = Some(1 - side);
             ev.push(Event::Over { winner: 1 - side });
         }
@@ -387,7 +387,7 @@ impl State {
             }
             let rules = || cards[card].rules.iter().filter(|r| r.on == on);
             // Nothing of it holds: as if it hadn't gone off.
-            if !rules().any(|r| self.holds(side, r)) {
+            if !rules().any(|r| self.holds(side, r, cards[card].color)) {
                 continue;
             }
             self.fired += 1;
@@ -395,33 +395,34 @@ impl State {
                 ev.push(Event::Fire { side, card, lane, on });
             }
             for rule in rules() {
-                if self.holds(side, rule) {
-                    self.run(side, rule.act, cards[card].suit, lane, ev);
+                if self.holds(side, rule, cards[card].color) {
+                    self.run(side, rule.act, cards[card].color, lane, ev);
                 }
             }
         }
     }
 
     /// How hard a beast strikes now: its own attack, and what it has of a
-    /// supply; the beam not counted.
+    /// supply; the moon not counted.
     pub fn attack(&self, side: usize, lane: usize) -> i32 {
         let Some(beast) = &self.sides[side].lanes[lane] else { return 0 };
         let more = self.cards[beast.card].beast.map_or(0, |b| {
-            b.of.map_or(0, |suit| self.sides[side].supply[suit as usize] / b.per)
+            b.of.map_or(0, |hue| self.sides[side].supply[hue.of(self.cards[beast.card].color) as usize] / b.per)
         });
         (beast.attack + more).clamp(0, MOST)
     }
 
-    pub fn holds(&self, side: usize, rule: &Rule) -> bool {
+    /// `own`: the color of the rule's card.
+    pub fn holds(&self, side: usize, rule: &Rule, own: Color) -> bool {
         rule.when.is_none_or(|w| {
-            let mine = self.sides[side].supply[w.suit as usize];
-            let than = w.foe.map_or(w.than.n, |suit| self.sides[1 - side].supply[suit as usize]);
+            let mine = self.sides[side].supply[w.color.of(own) as usize];
+            let than = w.foe.map_or(w.than.n, |hue| self.sides[1 - side].supply[hue.of(own) as usize]);
             if w.more { mine > than } else { mine < than }
         })
     }
 
-    fn amount(&self, side: usize, by: Amount) -> i32 {
-        by.n + by.of.map_or(0, |suit| self.sides[side].supply[suit as usize] / by.per)
+    pub fn amount(&self, side: usize, by: Amount, own: Color) -> i32 {
+        by.n + by.of.map_or(0, |hue| self.sides[side].supply[hue.of(own) as usize] / by.per)
     }
 
     /// The beasts a target names now: side, lane.
@@ -429,6 +430,9 @@ impl State {
         let foe = 1 - side;
         let health = |l: usize| self.sides[foe].lanes[l].as_ref().map(|b| b.health);
         let all = |s: usize| (0..LANES).map(move |l| (s, l));
+        let beside = |s: usize| {
+            all(s).filter(|&(_, l)| lane.is_some_and(|at| l.abs_diff(at) == 1)).collect()
+        };
         let places: Vec<(usize, usize)> = match to {
             Target::Own => lane.map(|l| (side, l)).into_iter().collect(),
             Target::Across => lane.map(|l| (foe, l)).into_iter().collect(),
@@ -438,31 +442,33 @@ impl State {
             // The first of equals: max_by_key gives the last, so from the right.
             Target::Strongest => (0..LANES).rev().filter(|&l| health(l).is_some()).max_by_key(|&l| health(l)).map(|l| (foe, l)).into_iter().collect(),
             Target::Weakest => (0..LANES).filter(|&l| health(l).is_some()).min_by_key(|&l| health(l)).map(|l| (foe, l)).into_iter().collect(),
-            Target::MyLamp | Target::FoeLamp => vec![],
+            Target::Near => beside(side),
+            Target::Aside => beside(foe),
+            Target::MySleep | Target::FoeSleep => vec![],
         };
         places.into_iter().filter(|&(s, l)| self.sides[s].lanes[l].is_some()).collect()
     }
 
-    fn run(&mut self, side: usize, act: Act, suit: Suit, lane: Option<usize>, ev: &mut Vec<Event>) {
+    fn run(&mut self, side: usize, act: Act, own: Color, lane: Option<usize>, ev: &mut Vec<Event>) {
         let foe = 1 - side;
         match act {
             Act::Hit { to, by } => {
-                let n = self.amount(side, by).max(0);
+                let n = self.amount(side, by, own).max(0);
                 match to {
-                    Target::MyLamp => self.burn(side, n, ev),
-                    Target::FoeLamp => self.burn(foe, n, ev),
+                    Target::MySleep => self.stir(side, n, ev),
+                    Target::FoeSleep => self.stir(foe, n, ev),
                     _ => {
                         for (s, l) in self.beasts(side, to, lane) {
-                            self.hit(s, l, n, suit, ev);
+                            self.hit(s, l, n, own, ev);
                         }
                     }
                 }
             }
             Act::Heal { to, by } => {
-                let n = self.amount(side, by).max(0);
+                let n = self.amount(side, by, own).max(0);
                 match to {
-                    Target::MyLamp => self.burn(side, -n, ev),
-                    Target::FoeLamp => self.burn(foe, -n, ev),
+                    Target::MySleep => self.stir(side, -n, ev),
+                    Target::FoeSleep => self.stir(foe, -n, ev),
                     _ => {
                         for (s, lane) in self.beasts(side, to, lane) {
                             let Some(beast) = &mut self.sides[s].lanes[lane] else { continue };
@@ -476,7 +482,7 @@ impl State {
                 }
             }
             Act::Might { to, by } => {
-                let n = self.amount(side, by);
+                let n = self.amount(side, by, own);
                 for (s, lane) in self.beasts(side, to, lane) {
                     let Some(beast) = &mut self.sides[s].lanes[lane] else { continue };
                     let least = if self.cards[beast.card].beast.is_some_and(|b| b.of.is_some()) { -MOST } else { 0 };
@@ -487,20 +493,20 @@ impl State {
                     }
                 }
             }
-            Act::Supply { foe: theirs, suit, by } => {
-                let n = self.amount(side, by);
+            Act::Supply { foe: theirs, color, by } => {
+                let n = self.amount(side, by, own);
                 let whose = if theirs { foe } else { side };
-                for s in SUITS.into_iter().filter(|&s| suit.is_none_or(|one| one == s)) {
+                for s in COLORS.into_iter().filter(|&s| color.is_none_or(|one| one.of(own) == s)) {
                     let have = &mut self.sides[whose].supply[s as usize];
                     *have = (*have + n).clamp(0, MOST);
                 }
                 ev.push(Event::Supply { side: whose, supply: self.sides[whose].supply });
             }
-            Act::Draw { by } => (0..self.amount(side, by).min(HAND as i32)).for_each(|_| self.draw(side)),
-            Act::Beam => {
+            Act::Draw { by } => (0..self.amount(side, by, own).min(HAND as i32)).for_each(|_| self.draw(side)),
+            Act::Moon => {
                 if let Some(lane) = lane {
-                    self.beam = lane;
-                    ev.push(Event::Beam { lane });
+                    self.moon = lane;
+                    ev.push(Event::Moon { lane });
                 }
             }
         }

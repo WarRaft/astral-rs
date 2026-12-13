@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "anothers-dream"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "atomic-waker"
 version = "1.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -267,19 +280,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
-]
-
-[[package]]
-name = "two-lighthouses"
-version = "0.1.0"
-dependencies = [
- "getrandom",
- "http-body-util",
- "hyper",
- "hyper-util",
- "serde",
- "serde_json",
- "tokio",
 ]
 
 [[package]]

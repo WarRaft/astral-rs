@@ -1,5 +1,5 @@
 [package]
-name = "two-lighthouses"
+name = "anothers-dream"
 version = "0.1.0"
 edition = "2024"
 publish = false
@@ -21,6 +21,6 @@ default = ["server"]
 server = ["dep:tokio", "dep:hyper", "dep:hyper-util", "dep:http-body-util"]
 
 [[bin]]
-name = "two-lighthouses"
+name = "anothers-dream"
 path = "src/main.rs"
 required-features = ["server"]

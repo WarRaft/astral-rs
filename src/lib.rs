@@ -1,4 +1,4 @@
-//! «Два маяка»: a duel of two lighthouse keepers over a strait.
+//! «Чужой сон»: two dreamers in one dream; who wakes first has lost.
 //! `cards`: the cards; `game`: the rules, pure and deterministic;
 //! `bot`: an opponent; `rooms`: duels going on, behind a JSON API.
 

@@ -2,26 +2,58 @@ import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {picture} from './duel-art.mjs'
 
-// A card (src/cards.rs) shown: its face, and its words made of its rules.
-// A plan has no price yet: `at` a slot it's a card, as `Plan::at` there.
+// A card (src/cards.rs) shown: its face, its name, its words made of its
+// rules. A plan has no color and no price yet: `at` a place it's a card,
+// as `Plan::at` there, with the place's emotion in it.
 
-export const SUITS = ['fire', 'water', 'air', 'earth', 'sun', 'moon']
-export const SUIT = {fire: 'Огонь', water: 'Вода', air: 'Воздух', earth: 'Земля', sun: 'Солнце', moon: 'Луна'}
-/** Aristotle's: fire is hot and dry, water cold and wet, air hot and wet, earth cold and dry; the alchemists' sun and moon. */
-export const OPPOSITE = {fire: 'water', water: 'fire', air: 'earth', earth: 'air', sun: 'moon', moon: 'sun'}
+export const COLORS = ['red', 'green', 'yellow', 'blue', 'orange', 'violet']
+export const COLOR = {red: 'Красный', green: 'Зелёный', yellow: 'Жёлтый', blue: 'Синий', orange: 'Оранжевый', violet: 'Фиолетовый'}
+/** What each is about. */
+export const FEELING = {red: 'гнев', green: 'страх', yellow: 'радость', blue: 'печаль', orange: 'доверие', violet: 'отвращение'}
+export const OPPOSITE = {red: 'green', green: 'red', yellow: 'blue', blue: 'yellow', orange: 'violet', violet: 'orange'}
+/** A color as a rule says it: that of the card's place, its opposite, or a named one. */
+export const HUE = {own: 'цвет места', opposite: 'цвет-антагонист', ...COLOR}
+export const GENDERS = ['m', 'f', 'n', 'p']
+
+let rules = null
+/** What the server says of the game: the emotions, the strengths' last slots. */
+export const learn = v => rules = v
+
+export const strength = slot => rules.strengths.findIndex(last => slot <= last)
+export const mood = (color, slot) => rules.moods[COLORS.indexOf(color)][strength(slot)]
+
+/** "Печальный кит"; a plan, nowhere yet, only "Кит". */
+export function title(card) {
+    if (!card.color) return t(card.name)
+    const word = mood(card.color, card.cost).names[GENDERS.indexOf(card.gender)]
+    return `${t(word)} ${t(card.name).replace(/^./u, c => c.toLowerCase())}`
+}
+
+const hue = (h, own) => h === 'own' ? own : h === 'opposite' && own ? OPPOSITE[own] : h
 
 const MOST = 99
 const num = ({n, cost = 0} = {n: 0}, slot, least) => Math.min(MOST, Math.max(least, n + Math.trunc(cost * slot / 2)))
 
-export function at(plan, slot) {
+export function at(plan, color, slot) {
     const b = plan.beast
+    const m = mood(color, slot)
+    const grown = r => ({
+        ...r,
+        ...(r.by && {by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || r.do === 'might' || r.do === 'supply' ? -MOST : 0)}}),
+        ...(r.if?.than && {if: {...r.if, than: {n: num(r.if.than, slot, 0)}}}),
+    })
+    const more = (x, n, least) => Math.min(MOST, Math.max(least, num(x, slot, -MOST) + (n ?? 0)))
     return {
         ...plan,
+        color,
         cost: slot,
-        beast: b && {...b, attack: num(b.attack, slot, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1, health: num(b.health, slot, 1), armor: num(b.armor, slot, 0)},
-        rules: (plan.rules ?? []).map(r => r.if?.than ? {...r, if: {...r.if, than: {n: num(r.if.than, slot, 0)}}} : r).map(r => r.by
-            ? {...r, by: {...r.by, cost: 0, n: num(r.by, slot, r.by.of || r.do === 'might' || r.do === 'supply' ? -MOST : 0)}}
-            : r),
+        beast: b && {
+            ...b,
+            attack: more(b.attack, m.attack, b.attack.of ? -MOST : 0), of: b.attack.of, per: b.attack.per ?? 1,
+            health: more(b.health, m.health, 1),
+            armor: more(b.armor, m.armor, 0),
+        },
+        rules: [...plan.rules ?? [], ...b ? m.beast : m.signal].map(grown),
     }
 }
 
@@ -37,63 +69,67 @@ export function formula({n, cost = 0}) {
 }
 
 export const ON = {play: 'Влёт', turn: 'Свой ход', strike: 'Удар', kill: 'Убийство', hurt: 'Ранение', death: 'Смерть'}
-export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', beam: 'Луч на эту линию'}
+export const DO = {hit: 'Урон', heal: 'Лечение', might: 'Сила', supply: 'Запас', draw: 'Взять карты', moon: 'Луна на эту линию'}
 export const TO = {
     own: 'своё существо', across: 'враг напротив', allies: 'все свои', foes: 'все враги', everyone: 'все существа',
-    strongest: 'самый здоровый враг', weakest: 'самый слабый враг', my_lamp: 'свой маяк', foe_lamp: 'чужой маяк',
+    near: 'свои на соседних линиях', aside: 'враги на соседних линиях',
+    strongest: 'самый здоровый враг', weakest: 'самый слабый враг', my_sleep: 'свой сон', foe_sleep: 'чужой сон',
 }
 
 /** An amount in words: its number, and what it has of a supply. */
-export function much(by, sign) {
+export function much(by, sign, own) {
     const {n, of, per = 1} = by
     const base = by.cost ? formula(by) : sign && n >= 0 ? `+${n}` : `${n}`
     if (!of) return base
-    const more = per > 1 ? `${t(SUIT[of])}/${per}` : t(SUIT[of])
+    const more = per > 1 ? `${t(HUE[hue(of, own)])}/${per}` : t(HUE[hue(of, own)])
     return n === 0 && !by.cost ? more : `${base} + ${more}`
 }
 
-function when({suit, more, than, foe}) {
-    return `${t('если')} ${t(SUIT[suit])} ${more ? '>' : '<'} ${foe ? t('чужой запас: {suit}', {suit: t(SUIT[foe])}) : formula(than ?? {n: 0})}`
+function when({color, more, than, foe}, own) {
+    return t(more ? 'если {a} больше, чем {b}' : 'если {a} меньше, чем {b}', {
+        a: t(HUE[hue(color, own)]),
+        b: foe ? t('у врага {color}', {color: t(HUE[hue(foe, own)])}) : formula(than ?? {n: 0}),
+    })
 }
 
-function act(r) {
+function act(r, own) {
     const name = t(DO[r.do])
-    if (r.do === 'beam') return name
-    if (r.do === 'draw') return `${name}: ${much(r.by)}`
-    if (r.do === 'supply') return `${r.foe ? t('Чужой запас') : t('Свой запас')} (${r.suit ? t(SUIT[r.suit]) : t('каждый')}): ${much(r.by, true)}`
-    return `${name} ${much(r.by, r.do === 'might')}: ${t(TO[r.to])}`
+    if (r.do === 'moon') return name
+    if (r.do === 'draw') return `${name}: ${much(r.by, false, own)}`
+    if (r.do === 'supply') return `${r.foe ? t('Чужой запас') : t('Свой запас')} (${r.color ? t(HUE[hue(r.color, own)]) : t('каждый')}): ${much(r.by, true, own)}`
+    return `${name} ${much(r.by, r.do === 'might', own)}: ${t(TO[r.to])}`
 }
 
 /** What a card does, a line each. */
-export function words({beast: b, rules = []}) {
+export function words({beast: b, rules = [], color}) {
     return [
         b?.swift && t('Атакует сразу'),
         !!b?.armor && t('Броня {n}', {n: typeof b.armor === 'object' ? formula(b.armor) : b.armor}),
-        b?.pierce && t('Лишний урон уходит в маяк'),
+        b?.pierce && t('Лишний урон уходит в сон'),
         b?.splash && t('Сплэш: бьёт всех врагов'),
-        b?.of && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per})}),
-        ...rules.map(r => `${b ? `${t(ON[r.on])} → ` : ''}${act(r)}${r.if ? `, ${when(r.if)}` : ''}`),
+        b?.of && t('Урон растёт: +{more}', {more: much({n: 0, of: b.of, per: b.per}, false, color)}),
+        ...rules.map(r => `${b ? `${t(ON[r.on])} → ` : ''}${act(r, color)}${r.if ? `, ${when(r.if, color)}` : ''}`),
     ].filter(Boolean)
 }
 
 /** How hard a beast strikes, its owner's supplies being these. */
-export const strikes = (attack, {of, per}, supply) =>
-    Math.min(MOST, Math.max(0, attack + (of && supply ? Math.trunc(supply[SUITS.indexOf(of)] / per) : 0)))
+export const strikes = (attack, {of, per}, supply, own) =>
+    Math.min(MOST, Math.max(0, attack + (of && supply ? Math.trunc(supply[COLORS.indexOf(hue(of, own))] / per) : 0)))
 
 /** A card's face, or (afloat: as it is now) in a lane; its owner's supplies, if it's in a duel. */
 export function face(card, afloat, supply) {
     const b = card.beast
     const said = words(card)
-    const el = h(`div.duel-card.${card.suit}`, {title: [card.name, ...said].join('\n')})
-    el.innerHTML = picture(card.art, card.suit, card.name)
+    const el = h(`div.duel-card.${card.color}`, {title: [title(card), ...said].join('\n')})
+    el.innerHTML = picture(card.art, card.color, card.name)
     el.card = card
     if (!afloat) el.append(h('b.duel-cost', {}, card.cost))
     if (b) {
         const now = afloat ?? b
         const tone = (n, of) => n < of ? 'hurt' : n > of ? 'grown' : ''
-        el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
+        el.append(h('b.duel-stats', {}, h('span', {class: tone(now.attack, b.attack)}, strikes(now.attack, b, supply, card.color), b.of && !supply && '⁺'), '–', h('span', {class: tone(now.health, b.health)}, now.health)))
     }
-    el.append(h('div.duel-name', {}, t(card.name)))
+    el.append(h('div.duel-name', {}, title(card)))
     if (!afloat) el.append(h('div.duel-words', {}, ...said.map(line => h('div', {}, line))))
     else if (afloat.fresh) el.classList.add('fresh')
     return el

@@ -1,13 +1,13 @@
-// The cards' pictures, drawn here as SVG: a scene by the suit, then the
-// card's own figure over it. By the card's number (src/cards.rs).
+// The cards' pictures, drawn here as SVG: a sky by the color of its place, then the
+// card's own figure over it. By the number `art` in cards.json.
 
 const sky = {
-    fire: ['#5b1f10', '#e0762d', '#ffdf9a'],
-    water: ['#06283d', '#12708a', '#a5f0e4'],
-    earth: ['#1c1a14', '#6b5330', '#d9c07a'],
-    sun: ['#6b3d08', '#e8b32a', '#fff6c8'],
-    moon: ['#0c1226', '#4a5c86', '#e6eefb'],
-    air: ['#1b1533', '#5c4a86', '#d9c8f5'],
+    red: ['#3a0d16', '#b8384a', '#ffb3a0'],
+    green: ['#0b2a1f', '#2f8a63', '#bdf0cf'],
+    yellow: ['#4a3208', '#d6a52e', '#fff2b8'],
+    blue: ['#0b1a3d', '#3465b0', '#b8d6ff'],
+    orange: ['#43200a', '#d2752c', '#ffd9a8'],
+    violet: ['#23103d', '#7a48b0', '#e2c6ff'],
 }
 
 const eye = (x, y, r = 3, c = '#fff3b0') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/><circle cx="${x + r * .2}" cy="${y}" r="${r * .45}" fill="#120c14"/>`
@@ -74,5 +74,5 @@ function sign(name) {
     return `<g fill="#fff" opacity=".85">${arm}</g><circle cx="60" cy="60" r="${6 + next(8)}" fill="#120c14"/><circle cx="60" cy="60" r="${46 + next(6)}" fill="none" stroke="#fff" stroke-width="${1 + next(4)}" opacity=".6"/>`
 }
 
-/** A card's picture: the game's own by its number, any other's by its name. */
-export const picture = (id, suit, name = '') => `<svg class="duel-art" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="120" fill="url(#duel-${suit})"/>${figures[id]?.() ?? sign(name)}<rect width="120" height="120" fill="url(#duel-shade)"/></svg>`
+/** A card's picture: by its number, if it has one, else by its name. */
+export const picture = (id, color, name = '') => `<svg class="duel-art" viewBox="0 0 120 120" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="120" height="120" fill="url(#duel-${color})"/>${figures[id]?.() ?? sign(name)}<rect width="120" height="120" fill="url(#duel-shade)"/></svg>`

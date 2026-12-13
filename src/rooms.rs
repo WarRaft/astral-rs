@@ -4,9 +4,9 @@
 //!
 //! - `GET  /api/duel/cards`: the cards.
 //! - `POST /api/duel` `{"bot": bool, "deck": [...]}`: a new duel,
-//!   `{id, token}`. A deck is `{slot, card}`s: a card the game's by its
-//!   place or one's own plan whole, a slot of its element for one card
-//!   only, a card in at most three; none: the game's deck. The machine plays the same deck.
+//!   `{id, token}`. A deck is 24 `{color, slot, card}`s: a card the game's by its
+//!   number or one's own plan whole, a place for one card only, a card in
+//!   at most three; none: the game's deck. The machine plays the same deck.
 //! - `POST /api/duel/<id>/join` `{"deck": [...]}`: the second seat, `{id, token}`.
 //! - `GET  /api/duel/<id>?after=<n>`: the duel as its seat sees it, and
 //!   the events after the n-th; from 0 also `cards`, all of the duel's
@@ -16,8 +16,8 @@
 //! The last two need the seat's token, `X-Duel`.
 
 use crate::bot;
-use crate::cards::{Plan, SLOTS, STOCK, stock};
-use crate::game::{Action, Event, FLAME, LATE, OPPOSED, State};
+use crate::cards::{self, MOODS, Place, Plan, SLOTS, STOCK, STRENGTHS, stock};
+use crate::game::{Action, Event, SLEEP, LATE, OPPOSED, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -27,13 +27,14 @@ use std::time::{Duration, Instant};
 const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 1000;
 /// Cards in a deck.
-pub const DECK: std::ops::RangeInclusive<usize> = 10..=72;
-/// Slots one card may be in.
+pub const DECK: std::ops::RangeInclusive<usize> = 24..=24;
+/// Places one card may have.
 pub const COPIES: usize = 3;
 
 #[derive(Clone, Deserialize)]
 struct Entry {
-    slot: i32,
+    #[serde(flatten)]
+    place: Place,
     card: Which,
 }
 
@@ -57,27 +58,23 @@ fn read(body: &[u8]) -> Result<(bool, Vec<Entry>), Answer> {
         [] => Ask::default(),
         _ => serde_json::from_slice(body).map_err(|_| error(400, "Непонятная колода"))?,
     };
-    let ours = || STOCK.iter().enumerate().map(|(n, own)| Entry { slot: own.slot, card: Which::Stock(n) }).collect();
+    let ours = || cards::deck().map(|(n, place)| Entry { place, card: Which::Stock(n) }).collect();
     let deck = ask.deck.unwrap_or_else(ours);
     if !DECK.contains(&deck.len()) {
-        return Err(error(400, "В колоде должно быть от 10 до 72 карт"));
+        return Err(error(400, "В колоде должно быть 24 карты"));
     }
     for (i, entry) in deck.iter().enumerate() {
         if let Which::Own(plan) = &entry.card {
             plan.check().map_err(|e| error(400, e))?;
         }
-        let suit = |e: &Entry| match &e.card {
-            Which::Stock(n) => STOCK.get(*n).map(|own| own.plan.suit),
-            Which::Own(plan) => Some(plan.suit),
-        };
-        if suit(entry).is_none() || !(1..=SLOTS).contains(&entry.slot) {
-            return Err(error(400, "Нет такой карты или слота"));
+        if matches!(entry.card, Which::Stock(n) if n >= STOCK.len()) || !entry.place.check() {
+            return Err(error(400, "Нет такой карты или места"));
         }
-        if deck[..i].iter().any(|e| e.slot == entry.slot && suit(e) == suit(entry)) {
-            return Err(error(400, "В одном слоте только одна карта"));
+        if deck[..i].iter().any(|e| e.place == entry.place) {
+            return Err(error(400, "На одном месте только одна карта"));
         }
         if deck[..i].iter().filter(|e| e.card == entry.card).count() >= COPIES {
-            return Err(error(400, "Одна карта занимает не больше трёх слотов"));
+            return Err(error(400, "Одна карта занимает не больше трёх мест"));
         }
     }
     Ok((ask.bot, deck))
@@ -90,8 +87,8 @@ fn deal(decks: [&[Entry]; 2]) -> State {
         deck.iter()
             .map(|entry| {
                 let card = match &entry.card {
-                    Which::Stock(n) => stock(*n, entry.slot),
-                    Which::Own(plan) => plan.at(entry.slot),
+                    Which::Stock(n) => stock(*n, entry.place),
+                    Which::Own(plan) => plan.at(entry.place),
                 };
                 cards.iter().position(|c| *c == card).unwrap_or_else(|| {
                     cards.push(card);
@@ -152,7 +149,7 @@ impl Rooms {
         };
         let after = r.query.split('&').find_map(|p| p.strip_prefix("after=")?.parse().ok()).unwrap_or(0);
         Some(match (r.method, parts.as_slice()) {
-            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "slots": SLOTS, "copies": COPIES, "opposed": OPPOSED, "flame": FLAME, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
+            ("GET", ["cards"]) => (200, json!({ "cards": *STOCK, "moods": *MOODS, "strengths": STRENGTHS, "slots": SLOTS, "copies": COPIES, "opposed": OPPOSED, "sleep": SLEEP, "late": LATE, "deck": [DECK.start(), DECK.end()] })),
             ("POST", []) => self.open(r.body),
             ("POST", [id, "join"]) => self.join(id, r.body),
             ("GET", [id]) => self.seated(id, r.token, |room, seat| (200, room.view(seat, after))),
@@ -244,7 +241,7 @@ impl Room {
         let s = &self.state;
         let side = |i: usize| {
             let p = &s.sides[i];
-            json!({ "flame": p.flame, "supply": p.supply, "lanes": p.lanes, "cards": p.hand.len() })
+            json!({ "sleep": p.sleep, "supply": p.supply, "lanes": p.lanes, "cards": p.hand.len() })
         };
         let mine = s.side == seat && !self.waiting();
         json!({
@@ -254,7 +251,7 @@ impl Room {
             "bot": self.bot,
             "side": s.side,
             "turn": s.turn,
-            "beam": s.beam,
+            "moon": s.moon,
             "winner": s.winner,
             "sides": [side(0), side(1)],
             "hand": s.sides[seat].hand,

@@ -3,8 +3,8 @@
 //! other's hand, nor what either draws. Cards it's never seen are judged by
 //! their rules.
 
-use crate::cards::{Act, Amount, Rule, Target, Trigger};
-use crate::game::{Action, BEAM, LANES, State};
+use crate::cards::{Act, Amount, Color, Rule, Target, Trigger};
+use crate::game::{Action, MOON, LANES, State};
 
 pub fn choose(state: &State) -> Action {
     let side = state.side;
@@ -30,17 +30,17 @@ fn worth(s: &State, side: usize) -> f64 {
 
 fn half(s: &State, side: usize) -> f64 {
     let me = &s.sides[side];
-    // The lower the lamp, the dearer each point of it.
-    let mut v = 12.0 * (me.flame as f64).sqrt();
+    // The lower the sleep, the dearer each point of it.
+    let mut v = 12.0 * (me.sleep as f64).sqrt();
     v += me.hand.len() as f64 * 1.2;
     v += me.supply.iter().map(|&n| (n as f64).min(8.0) * 0.7).sum::<f64>();
     for lane in 0..LANES {
         let Some(beast) = &me.lanes[lane] else { continue };
         let Some(built) = s.cards[beast.card].beast else { continue };
-        let attack = (s.attack(side, lane) + if s.beam == lane { BEAM } else { 0 }) as f64;
+        let attack = (s.attack(side, lane) + if s.moon == lane { MOON } else { 0 }) as f64;
         // A beast is worth the blows it'll live to strike.
         v += attack * 1.1 + beast.health as f64 * 0.45 + built.armor as f64 * 1.5;
-        v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r)).sum::<f64>();
+        v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r, s.cards[beast.card].color)).sum::<f64>();
         if s.sides[1 - side].lanes[lane].is_none() {
             v += attack * 0.8;
         }
@@ -53,7 +53,7 @@ fn half(s: &State, side: usize) -> f64 {
 }
 
 /// What a rule of a beast in play may yet do for its owner, roughly.
-fn promise(s: &State, side: usize, rule: &Rule) -> f64 {
+fn promise(s: &State, side: usize, rule: &Rule, own: Color) -> f64 {
     let often = match rule.on {
         Trigger::Play => return 0.0,
         Trigger::Turn => 1.5,
@@ -62,24 +62,24 @@ fn promise(s: &State, side: usize, rule: &Rule) -> f64 {
         Trigger::Kill | Trigger::Death => 0.6,
     };
     let much = |by: Amount| {
-        (by.n + by.of.map_or(0, |suit| s.sides[side].supply[suit as usize] / by.per)).clamp(-20, 20) as f64
+        s.amount(side, by, own).clamp(-20, 20) as f64
     };
     // How many it reaches, and whose: a harm to a foe is a good.
     let reach = |to: Target| match to {
         Target::Own => -0.5,
-        Target::MyLamp => -1.0,
-        Target::Allies => -1.0,
+        Target::MySleep => -1.0,
+        Target::Allies | Target::Near => -1.0,
         Target::Everyone => 0.0,
-        Target::Across | Target::Strongest | Target::Weakest => 0.5,
-        Target::Foes | Target::FoeLamp => 1.0,
+        Target::Across | Target::Aside | Target::Strongest | Target::Weakest => 0.5,
+        Target::Foes | Target::FoeSleep => 1.0,
     };
     // What doesn't hold now may later.
-    let likely = if s.holds(side, rule) { 1.0 } else { 0.4 };
+    let likely = if s.holds(side, rule, own) { 1.0 } else { 0.4 };
     often * likely * match rule.act {
         Act::Hit { to, by } => much(by) * reach(to),
         Act::Heal { to, by } | Act::Might { to, by } => -much(by) * reach(to),
-        Act::Supply { foe, suit, by } => much(by) * if foe { -0.6 } else { 0.6 } * if suit.is_none() { 3.0 } else { 1.0 },
+        Act::Supply { foe, color, by } => much(by) * if foe { -0.6 } else { 0.6 } * if color.is_none() { 3.0 } else { 1.0 },
         Act::Draw { by } => much(by),
-        Act::Beam => 0.5,
+        Act::Moon => 0.5,
     }
 }

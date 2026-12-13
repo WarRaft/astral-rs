@@ -1,16 +1,16 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
-import {SUITS, SUIT, OPPOSITE, ON, face, much, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, ON, face, learn, much, title, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
 
-// «Два маяка»: the duel's page. The server has the rules: it says which
+// «Чужой сон»: the duel's page. The server has the rules: it says which
 // moves there are and what happened; the page plays that back.
 
-const sleep = ms => new Promise(r => setTimeout(r, ms))
+const wait = ms => new Promise(r => setTimeout(r, ms))
 
 export async function duel(main) {
-    document.title = t('Два маяка')
+    document.title = t('Чужой сон')
     const root = h('div.duel')
     main.replaceChildren(root)
     root.insertAdjacentHTML('beforeend', defs())
@@ -20,7 +20,7 @@ export async function duel(main) {
 
     let rules
     try {
-        rules = await api('duel/cards')
+        learn(rules = await api('duel/cards'))
     } catch (e) {
         return say(e.message)
     }
@@ -48,8 +48,8 @@ export async function duel(main) {
     function start() {
         history.replaceState(history.state, '', address())
         stage.replaceChildren(h('div.duel-intro', {},
-            h('h1', {}, t('Два маяка')),
-            h('p', {}, t('Два смотрителя делят один пролив. Погасите чужой маяк раньше, чем погаснет ваш.')),
+            h('h1', {}, t('Чужой сон')),
+            h('p', {}, t('Двое видят один сон. Существа в нём сотканы из чувств. Кто проснётся первым, тот проиграл.')),
             h('div.duel-buttons', {},
                 h('button.main', {onclick: () => open(true)}, t('Играть с машиной')),
                 h('button', {onclick: () => open(false)}, t('Играть вдвоём')),
@@ -57,11 +57,11 @@ export async function duel(main) {
             h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же.', {n: deck(rules).length})),
             h('ul', {},
                 h('li', {}, t('За ход одно действие: сыграть карту или пополнить один запас на 2. Потом ваши существа атакуют.')),
-                h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт маяк. Новое существо ждёт один ход.')),
-                h('li', {}, t('Существо в луче бьёт на 2 сильнее, чьё бы оно ни было. Луч сдвигается, когда сходили оба.')),
-                h('li', {}, t('Огонь против Воды, Воздух против Земли, Солнце против Луны: по противоположной стихии удар и заклинание сильнее на {n}.', {n: rules.opposed})),
-                h('li', {}, t('Цену карты задаёт её слот в колоде. Чем он дальше, тем карта дороже и сильнее.')),
-                h('li', {}, t('Цифры на существе: урон и здоровье. С {n}-го хода маяки начинают гаснуть сами.', {n: rules.late})))))
+                h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт по сну врага. Новое существо ждёт один ход.')),
+                h('li', {}, t('Существо в лунном свете бьёт на 2 сильнее, чьё бы оно ни было. Луна сдвигается, когда сходили оба.')),
+                h('li', {}, t('Гнев против страха, радость против печали, доверие против отвращения: по цвету-антагонисту удар и заклинание сильнее на {n}.', {n: rules.opposed})),
+                h('li', {}, t('Место в колоде решает, какой будет карта: цвет даёт ей чувство, номер — цену и силу. Одна и та же Сова бывает Скучной и Ужасной.')),
+                h('li', {}, t('Цифры на существе: урон и здоровье. С {n}-го хода сон тает сам.', {n: rules.late})))))
     }
 
     const id = new URLSearchParams(location.search).get('duel')
@@ -100,12 +100,12 @@ function table(stage, rules, id, token, leave) {
     function info() {
         if (!about) return h('div.duel-about', {}, h('p', {}, t('Наведите на карту, чтобы прочитать о ней.')))
         const b = about.beast
-        return h(`div.duel-about.${about.suit}`, {},
-            h('b', {}, t(about.name)),
-            h('p', {}, [t(SUIT[about.suit]), t('цена {n}', {n: about.cost}),
-                b ? t('урон {a}, здоровье {b}', {a: much({n: b.attack, of: b.of, per: b.per}), b: b.health}) : t('заклинание')].join(' · ')),
+        return h(`div.duel-about.${about.color}`, {},
+            h('b', {}, title(about)),
+            h('p', {}, [`${t(COLOR[about.color])}, ${t(FEELING[about.color])}`, t('цена {n}', {n: about.cost}),
+                b ? t('урон {a}, здоровье {b}', {a: much({n: b.attack, of: b.of, per: b.per}, false, about.color), b: b.health}) : t('заклинание')].join(' · ')),
             ...words(about).map(line => h('p', {}, line)),
-            h('p.duel-dim', {}, t('По стихии «{suit}» бьёт на {n} сильнее.', {suit: t(SUIT[OPPOSITE[about.suit]]), n: rules.opposed})))
+            h('p.duel-dim', {}, t('По цвету «{color}» бьёт на {n} сильнее.', {color: t(COLOR[OPPOSITE[about.color]]), n: rules.opposed})))
     }
 
     function keeper(i) {
@@ -114,21 +114,21 @@ function table(stage, rules, id, token, leave) {
         const turn = !view.waiting && view.winner === null && view.side === i
         return h(`div.duel-keeper.${mine ? 'me' : 'foe'}${turn ? '.turn' : ''}`, {'data-keeper': i},
             h('span.duel-who', {}, mine ? t('Вы') : view.bot ? t('Машина') : t('Соперник')),
-            h('span.duel-flame', {title: t('Огонь маяка')},
-                h('i', {style: `width:${s.flame / rules.flame * 100}%`}), h('b', {}, s.flame)),
-            h('span.duel-supplies', {}, ...SUITS.map((suit, n) => {
-                const move = mine && !busy && view.moves.find(m => m.do === 'stock' && m.suit === suit)
-                return h(`button.duel-supply.${suit}`, {
-                    type: 'button', disabled: !move, title: move ? t('Пополнить на 2 вместо карты') : t(SUIT[suit]),
+            h('span.duel-sleep', {title: t('Глубина сна')},
+                h('i', {style: `width:${s.sleep / rules.sleep * 100}%`}), h('b', {}, s.sleep)),
+            h('span.duel-supplies', {}, ...COLORS.map((color, n) => {
+                const move = mine && !busy && view.moves.find(m => m.do === 'stock' && m.color === color)
+                return h(`button.duel-supply.${color}`, {
+                    type: 'button', disabled: !move, title: move ? t('Пополнить на 2 вместо карты') : t(COLOR[color]),
                     onclick: () => act(move),
-                }, `${t(SUIT[suit])} `, h('b', {}, s.supply[n]), move && h('small', {}, '+2'))
+                }, `${t(COLOR[color])} `, h('b', {}, s.supply[n]), move && h('small', {}, '+2'))
             })),
             !mine && h('span.duel-count', {}, t('Карт: {n}', {n: s.cards})))
     }
 
     function hint() {
         if (failed) return failed
-        if (view.winner !== null) return view.winner === view.seat ? t('Пролив ваш. Чужой маяк погас.') : t('Ваш маяк погас.')
+        if (view.winner !== null) return view.winner === view.seat ? t('Соперник проснулся. Сон теперь ваш.') : t('Вы проснулись.')
         if (view.side !== view.seat) return t('Ход соперника…')
         if (busy) return '…'
         if (picked === null) return t('Выберите карту или пополните запас.')
@@ -148,13 +148,13 @@ function table(stage, rules, id, token, leave) {
         }
         const foe = 1 - view.seat
         const aims = busy || picked === null ? [] : plays(picked).filter(m => m.lane !== null)
-        const lanes = [0, 1, 2, 3].map(lane => {
+        const lanes = view.sides[0].lanes.map((_, lane) => {
             const move = aims.find(m => m.lane === lane)
             const berth = i => {
                 const a = view.sides[i].lanes[lane]
                 return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a, view.sides[i].supply))
             }
-            return h(`button.duel-lane${view.beam === lane ? '.beam' : ''}${move ? '.aim' : ''}`,
+            return h(`button.duel-lane${view.moon === lane ? '.moon' : ''}${move ? '.aim' : ''}`,
                 {type: 'button', 'aria-disabled': `${!move}`, tabindex: move ? 0 : -1, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
                 berth(view.seat), berth(foe))
         })
@@ -200,44 +200,44 @@ function table(stage, rules, id, token, leave) {
             Object.assign(view, {side: e.side, turn: e.turn})
             side.supply = side.supply.map(n => Math.min(n + 1, 99))
             draw()
-            await sleep(250)
+            await wait(250)
         } else if (e.ev === 'play') {
             const card = cards[e.card]
-            side.supply[SUITS.indexOf(card.suit)] -= card.cost
+            side.supply[COLORS.indexOf(card.color)] -= card.cost
             if (card.beast) {
                 side.lanes[e.lane] = {card: e.card, attack: card.beast.attack, health: card.beast.health, fresh: !card.beast.swift}
                 draw()
                 at(e.side, e.lane).classList.add('arrive')
-                await sleep(500)
+                await wait(500)
             } else {
                 draw()
                 el.querySelector('.duel-sea').append(h('div.duel-cast', {}, face(cards[e.card])))
-                await sleep(1100)
+                await wait(1100)
                 el.querySelector('.duel-cast')?.remove()
             }
         } else if (e.ev === 'stock') {
-            side.supply[SUITS.indexOf(e.suit)] += 2
+            side.supply[COLORS.indexOf(e.color)] += 2
             draw()
-            await sleep(350)
+            await wait(350)
         } else if (e.ev === 'fight') {
             at(e.side, e.lane).classList.add(e.side === view.seat ? 'lunge-right' : 'lunge-left')
-            await sleep(220)
+            await wait(220)
         } else if (e.ev === 'fire') {
             const place = at(e.side, e.lane)
             place.append(h('span.duel-fired', {}, t(ON[e.on])))
             place.classList.add('fired')
-            await sleep(380)
+            await wait(380)
         } else if (e.ev === 'supply') {
             side.supply = e.supply
             draw()
-            await sleep(250)
+            await wait(250)
         } else if (e.ev === 'attack') {
             const beast = side.lanes[e.lane]
             const n = e.attack - beast.attack
             beast.attack = e.attack
             draw()
             pop(at(e.side, e.lane), n)
-            await sleep(350)
+            await wait(350)
         } else if (e.ev === 'health') {
             const beast = side.lanes[e.lane]
             const n = e.health - beast.health
@@ -245,19 +245,19 @@ function table(stage, rules, id, token, leave) {
             draw()
             pop(at(e.side, e.lane), n)
             if (e.health <= 0) at(e.side, e.lane).classList.add('sink')
-            await sleep(480)
+            await wait(480)
             if (e.health <= 0) side.lanes[e.lane] = null
             draw()
-        } else if (e.ev === 'flame') {
-            const n = e.flame - side.flame
-            side.flame = e.flame
+        } else if (e.ev === 'sleep') {
+            const n = e.sleep - side.sleep
+            side.sleep = e.sleep
             draw()
             pop(el.querySelector(`[data-keeper="${e.side}"]`), n)
-            await sleep(480)
-        } else if (e.ev === 'beam') {
-            view.beam = e.lane
+            await wait(480)
+        } else if (e.ev === 'moon') {
+            view.moon = e.lane
             draw()
-            await sleep(300)
+            await wait(300)
         }
     }
 
@@ -315,7 +315,7 @@ function table(stage, rules, id, token, leave) {
                     if (view) draw()
                 }
             }
-            await sleep(1000)
+            await wait(1000)
         }
     }
     watch()
