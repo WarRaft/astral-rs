@@ -6,7 +6,8 @@ its own), made to be a page of the site (`../website-rs`); tried here
 first.
 
 - **Run:** `cargo run --release` → http://127.0.0.1:3010 (`PORT` for
-  another). Against the machine, a stranger (the game's cards only) or a
+  another). Against the machine, a stranger (the game's cards only, a minute for
+  a move) or a
   friend by a link (any cards); a second tab is a second player.
 - **Test:** `cargo test`. **Balance:** `cargo run --release --example balance`
   (the bot against itself: with the game's deck, then with decks by chance:

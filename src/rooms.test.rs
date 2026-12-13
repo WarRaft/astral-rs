@@ -56,6 +56,45 @@ fn strangers_meet_with_the_games_cards_only() {
 }
 
 #[test]
+fn a_strangers_time_runs_out() {
+    let rooms = Rooms::default();
+    let late = |id: &str, n: u32| rooms.0.lock().unwrap().get_mut(id).unwrap().since -= TURN * n;
+    let two = |body: &str| {
+        let (_, a) = ask(&rooms, "POST", "/api/duel", None, body);
+        let path = format!("/api/duel/{}", a["id"].as_str().unwrap());
+        let b = if body == "{}" { ask(&rooms, "POST", &format!("{path}/join"), None, "").1 } else { ask(&rooms, "POST", "/api/duel", None, body).1 };
+        (a["id"].as_str().unwrap().to_string(), path, [a, b].map(|s| s["token"].as_str().unwrap().to_string()))
+    };
+    let (id, path, tokens) = two(r#"{"any":true}"#);
+    let see = || ask(&rooms, "GET", &path, Some(&tokens[0]), "").1;
+    let v = see();
+    let first = v["side"].as_u64().unwrap() as usize;
+    assert!(v["left"].as_f64().unwrap() > 50.0);
+
+    // One missed: moved for, and not two at once.
+    late(&id, 1);
+    let v = see();
+    assert_eq!((v["turn"].as_u64(), v["missed"][first].as_u64(), v["winner"].is_null()), (Some(2), Some(1), true));
+    // One's own move: from the start.
+    late(&id, 1);
+    let go = r#"{"do":"stock","color":"red"}"#;
+    see();
+    assert_eq!(ask(&rooms, "POST", &format!("{path}/move"), Some(&tokens[first]), go).0, 200);
+    assert_eq!((see()["missed"][first].as_u64(), see()["missed"][1 - first].as_u64()), (Some(0), Some(1)));
+    // Both gone for long: the first to miss three in a row has lost.
+    late(&id, 50);
+    let v = see();
+    assert_eq!((v["winner"].as_u64(), v["left"].is_null()), (Some(first as u64), true));
+    assert_eq!(v["sides"][1 - first]["sleep"], 0);
+
+    // A friend is waited for.
+    let (id, path, tokens) = two("{}");
+    late(&id, 50);
+    let v = ask(&rooms, "GET", &path, Some(&tokens[0]), "").1;
+    assert!(v["turn"] == 1 && v["left"].is_null());
+}
+
+#[test]
 fn the_machine_answers_at_once() {
     let rooms = Rooms::default();
     for _ in 0..20 {

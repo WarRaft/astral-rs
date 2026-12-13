@@ -148,6 +148,13 @@ impl State {
         s
     }
 
+    /// A side gives the duel up.
+    pub fn wake(&mut self, side: usize) -> [Event; 2] {
+        self.sides[side].sleep = 0;
+        self.winner = Some(1 - side);
+        [Event::Sleep { side, sleep: 0 }, Event::Over { winner: 1 - side }]
+    }
+
     /// splitmix64.
     fn random(&mut self, n: usize) -> usize {
         self.rng = self.rng.wrapping_add(0x9e37_79b9_7f4a_7c15);

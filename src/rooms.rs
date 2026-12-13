@@ -9,7 +9,9 @@
 //!   once in a pair of opposite colors; none: the game's deck. The machine plays the same deck.
 //!   `"any": true` in place of `bot`: against whoever else asks so, in the
 //!   duel of one who waits or a new one; with the game's own cards only.
-//!   A duel by link takes any cards.
+//!   A duel by link takes any cards. A stranger has a minute for a move
+//!   (the view's `left`, in seconds): past it the machine makes the move,
+//!   and the third missed in a row loses the duel.
 //! - `POST /api/duel/<id>/join` `{"deck": [...]}`: the second seat, `{id, token}`.
 //! - `GET  /api/duel/<id>?after=<n>`: the duel as its seat sees it, and
 //!   the events after the n-th; from 0 also `cards`, all of the duel's
@@ -31,6 +33,10 @@ const IDLE: Duration = Duration::from_secs(2 * 60 * 60);
 const MOST: usize = 1000;
 /// One who waits asks each second; silent for longer, they've left.
 const GONE: Duration = Duration::from_secs(10);
+/// For a move in a duel of strangers.
+const TURN: Duration = Duration::from_secs(60);
+/// Moves missed in a row that lose it.
+const MISSES: u32 = 3;
 /// Cards in a deck.
 pub const DECK: std::ops::RangeInclusive<usize> = 24..=24;
 
@@ -131,6 +137,10 @@ struct Room {
     tokens: [Option<String>; 2],
     against: Against,
     touched: Instant,
+    /// When the move now awaited began to be.
+    since: Instant,
+    /// Moves missed in a row.
+    missed: [u32; 2],
 }
 
 #[derive(Default)]
@@ -199,6 +209,8 @@ impl Rooms {
             tokens: [Some(token.clone()), None],
             against,
             touched: Instant::now(),
+            since: Instant::now(),
+            missed: [0; 2],
         };
         room.reply();
         rooms.retain(|_, r| r.touched.elapsed() < IDLE);
@@ -228,6 +240,7 @@ impl Rooms {
         let seat = token.and_then(|t| room.tokens.iter().position(|s| s.as_deref() == Some(t)));
         let Some(seat) = seat else { return error(403, "Это не ваша партия") };
         room.touched = Instant::now();
+        room.hurry();
         then(room, seat)
     }
 }
@@ -243,7 +256,28 @@ impl Room {
         self.state = deal([&self.deck, deck]);
         self.tokens[1] = Some(token.clone());
         self.touched = Instant::now();
+        self.since = Instant::now();
         (200, json!({ "id": id, "token": token }))
+    }
+
+    fn timed(&self) -> bool {
+        self.against == Against::Any && !self.waiting() && self.state.winner.is_none()
+    }
+
+    /// Moves whose time is up are made. Nothing ticks here: it's looked at
+    /// when either asks, and as many are made as have passed by then.
+    fn hurry(&mut self) {
+        while self.timed() && self.since.elapsed() >= TURN {
+            self.since += TURN;
+            let side = self.state.side;
+            self.missed[side] += 1;
+            if self.missed[side] >= MISSES {
+                self.events.extend(self.state.wake(side));
+            } else {
+                let action = bot::choose(&self.state);
+                self.events.extend(self.state.act(action).expect("one of the moves"));
+            }
+        }
     }
 
     /// The machine moves, if it's its turn.
@@ -264,6 +298,8 @@ impl Room {
         }
         let Some(events) = self.state.act(action) else { return error(409, "Так пойти нельзя") };
         self.events.extend(events);
+        self.since = Instant::now();
+        self.missed[seat] = 0;
         self.reply();
         (200, self.view(seat, after))
     }
@@ -282,6 +318,9 @@ impl Room {
             "waiting": self.waiting(),
             "bot": self.against == Against::Bot,
             "any": self.against == Against::Any,
+            "left": self.timed().then(|| TURN.saturating_sub(self.since.elapsed()).as_secs_f32()),
+            "missed": self.missed,
+            "misses": MISSES,
             "side": s.side,
             "turn": s.turn,
             "moon": s.moon,

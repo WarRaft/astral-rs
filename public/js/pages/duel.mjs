@@ -55,7 +55,7 @@ export async function duel(main) {
                 h('button', {onclick: () => open({any: true})}, t('Случайный соперник')),
                 h('button', {onclick: () => open({})}, t('Играть с другом')),
                 h('button', {onclick: () => cardsPage(stage, rules, start)}, t('Карты и колода'))),
-            h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же. С другом и с машиной можно играть любыми своими картами, со случайным соперником — только картами игры.', {n: deck(rules).length})),
+            h('p.duel-dim', {}, t('В вашей колоде карт: {n}. Машина играет такой же. С другом и с машиной можно играть любыми своими картами, со случайным соперником — только картами игры, и на ход там минута.', {n: deck(rules).length})),
             h('ul', {},
                 h('li', {}, t('За ход одно действие: сыграть карту или пополнить один запас на 2. Потом ваши существа атакуют.')),
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт по сну врага. Новое существо ждёт один ход.')),
@@ -84,6 +84,7 @@ function table(stage, rules, id, token, leave) {
     let busy = true
     let failed = ''
     let about = null // the card told of under the table
+    let until = null // when the move's time is up, if it has any
 
     // A card under the pointer (or the keyboard's focus) is told of below.
     const tell = e => {
@@ -127,10 +128,19 @@ function table(stage, rules, id, token, leave) {
             !mine && h('span.duel-count', {}, t('Карт: {n}', {n: s.cards})))
     }
 
+    const left = () => until && view.winner === null ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : null
+    function clock() {
+        const n = left()
+        return h(`span.duel-clock${n !== null && n <= 10 && view.side === view.seat ? '.hurt' : ''}`, {}, n === null ? '' : t('{n} с', {n}))
+    }
+
     function hint() {
         if (failed) return failed
         if (view.winner !== null) return view.winner === view.seat ? t('Соперник проснулся. Сон теперь ваш.') : t('Вы проснулись.')
         if (view.side !== view.seat) return t('Ход соперника…')
+        if (!busy && picked === null && view.missed[view.seat]) {
+            return t('Время вышло, за вас сходила машина. Пропусков подряд: {n} из {most}, потом вы проснётесь.', {n: view.missed[view.seat], most: view.misses})
+        }
         if (busy) return '…'
         if (picked === null) return t('Выберите карту или пополните запас.')
         return plays(picked)[0]?.lane === null ? t('Нажмите на карту ещё раз, чтобы сыграть.') : t('Выберите линию.')
@@ -186,7 +196,7 @@ function table(stage, rules, id, token, leave) {
                 h('div.duel-hand', {}, ...hand),
                 h('div.duel-sea', {}, ...lanes),
                 keeper(foe)),
-            h('div.duel-hint', {role: 'status'}, h('span', {}, hint()), h('span', {}, t('Ход {n}', {n: view.turn})),
+            h('div.duel-hint', {role: 'status'}, h('span', {}, hint()), clock(), h('span', {}, t('Ход {n}', {n: view.turn})),
                 h('button', {type: 'button', onclick: leave}, view.winner === null ? t('Выйти') : t('Новая партия'))),
             info())
     }
@@ -272,9 +282,11 @@ function table(stage, rules, id, token, leave) {
     /** What the server says now: the news played, then the view as it is. */
     async function take(next) {
         cards = next.cards ?? cards
+        until = next.left === null ? null : Date.now() + next.left * 1000
         // Just come (or back after a reload), or the other just has: nothing to play back.
         if (view && !view.waiting) {
             busy = true
+            picked = null
             for (const e of next.events) {
                 if (!el.isConnected) return
                 await play(e)
@@ -304,7 +316,9 @@ function table(stage, rules, id, token, leave) {
     /** Alone against the machine nothing comes by itself; a player's move does. */
     async function watch() {
         while (el.isConnected) {
-            const mine = view && !view.waiting && view.side === view.seat
+            el.querySelector('.duel-clock')?.replaceWith(clock())
+            const late = until && Date.now() > until + 300
+            const mine = view && !view.waiting && view.side === view.seat && !late
             if (!view || (!mine && !busy && view.winner === null)) {
                 try {
                     const next = await ask('')
