@@ -34,12 +34,14 @@ fn half(s: &State, side: usize) -> f64 {
     let mut v = 12.0 * (me.sleep as f64).sqrt();
     v += me.hand.len() as f64 * 1.2;
     v += me.supply.iter().map(|&n| (n as f64).min(8.0) * 0.7).sum::<f64>();
+    // A blow a turn kept off; a signal every few.
+    v += s.auras[side].guard.min(20) as f64 * 2.0 + s.auras[side].signal.min(20) as f64 * 0.8;
     for lane in 0..LANES {
         let Some(beast) = &me.lanes[lane] else { continue };
         let Some(built) = s.cards[beast.card].beast else { continue };
         let attack = (s.attack(side, lane) + if s.moon == lane { MOON } else { 0 }) as f64;
         // A beast is worth the blows it'll live to strike.
-        v += attack * 1.1 + beast.health as f64 * 0.45 + built.armor as f64 * 1.5;
+        v += attack * 1.1 + beast.health as f64 * 0.45 + (built.armor + s.auras[side].armor[lane]).max(0) as f64 * 1.5;
         v += s.cards[beast.card].rules.iter().map(|r| promise(s, side, r, s.cards[beast.card].color)).sum::<f64>();
         if s.sides[1 - side].lanes[lane].is_none() {
             v += attack * 0.8;
@@ -56,6 +58,8 @@ fn half(s: &State, side: usize) -> f64 {
 fn promise(s: &State, side: usize, rule: &Rule, own: Color) -> f64 {
     let often = match rule.on {
         Trigger::Play => return 0.0,
+        // Counted already where it shines; a little for those to come.
+        Trigger::While => 0.3,
         Trigger::Turn => 1.5,
         Trigger::Strike => 1.2,
         Trigger::Hurt => 0.8,
@@ -77,9 +81,10 @@ fn promise(s: &State, side: usize, rule: &Rule, own: Color) -> f64 {
     let likely = if s.holds(side, rule, own) { 1.0 } else { 0.4 };
     often * likely * match rule.act {
         Act::Hit { to, by } => much(by) * reach(to),
-        Act::Heal { to, by } | Act::Might { to, by } => -much(by) * reach(to),
+        Act::Heal { to, by } | Act::Might { to, by } | Act::Armor { to, by } => -much(by) * reach(to),
         Act::Supply { foe, color, by } => much(by) * if foe { -0.6 } else { 0.6 } * if color.is_none() { 3.0 } else { 1.0 },
         Act::Draw { by } => much(by),
         Act::Moon => 0.5,
+        Act::Guard { .. } | Act::Signal { .. } => 0.0,
     }
 }

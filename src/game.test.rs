@@ -297,3 +297,73 @@ fn near_and_aside_are_the_lanes_beside() {
     let health: Vec<i32> = s.sides[1].lanes.iter().flatten().map(|b| b.health).collect();
     assert_eq!(health, [9, 7, 9, 7, 9, 9]);
 }
+
+#[test]
+fn auras_last_while_the_beast_does_and_add_up() {
+    let mut s = own(vec![
+        (body(0, 4), vec![rule(Trigger::While, Act::Might { to: Target::Near, by: n(2) }), rule(Trigger::While, Act::Armor { to: Target::Near, by: n(1) })]),
+        (body(1, 9), vec![]),
+        (body(5, 9), vec![]),
+    ]);
+    // Between two of them, then beside one.
+    put(&mut s, 0, 0, 0);
+    put(&mut s, 0, 1, 1);
+    s.sides[0].hand = vec![0];
+    s.moon = 5;
+    put(&mut s, 1, 1, 2);
+    put(&mut s, 1, 2, 2);
+    let ev = s.act(play(2)).unwrap();
+    assert!(ev.iter().any(|e| matches!(e, Event::Auras { .. })));
+    assert_eq!(s.attack(0, 1), 1 + 2 + 2);
+    assert_eq!(s.sides[1].lanes[1].as_ref().unwrap().health, 9 - 5);
+    // Lane 1 is struck behind both: 5 − 2; then the one in lane 2 dies.
+    s.moon = 5;
+    s.act(PASS).unwrap();
+    assert_eq!(s.sides[0].lanes[1].as_ref().unwrap().health, 9 - 3);
+    assert!(s.sides[0].lanes[2].is_none());
+    assert_eq!((s.attack(0, 1), s.auras[0].armor[1]), (3, 1));
+}
+
+/// A blow on many meets the armor as it was before it, whoever falls first.
+#[test]
+fn a_blow_on_many_is_one_blow() {
+    for shield in [0, 1] {
+        let mut s = own(vec![
+            (body(0, 1), vec![rule(Trigger::While, Act::Armor { to: Target::Near, by: n(2) })]),
+            (body(0, 9), vec![]),
+            (body(0, 9), vec![rule(Trigger::Play, Act::Hit { to: Target::Foes, by: n(3) })]),
+        ]);
+        s.sides[0].hand = vec![2];
+        put(&mut s, 1, shield, 0);
+        put(&mut s, 1, 1 - shield, 1);
+        s.glow(&mut vec![]);
+        s.act(play(4)).unwrap();
+        assert!(s.sides[1].lanes[shield].is_none());
+        assert_eq!(s.sides[1].lanes[1 - shield].as_ref().unwrap().health, 8);
+        assert_eq!(s.auras, [Auras::default(); 2]);
+    }
+}
+
+#[test]
+fn a_guard_for_the_sleep_and_louder_signals() {
+    let mut s = still(&["lie"]);
+    let mut cards = (*s.cards).clone();
+    cards.push(card("golem", Some(body(0, 9)), vec![rule(Trigger::While, Act::Guard { by: n(2) })]));
+    cards.push(card("candle", Some(body(0, 9)), vec![rule(Trigger::While, Act::Signal { by: n(4) })]));
+    s.cards = Arc::new(cards);
+    let (golem, candle, walrus) = (id(&s, "golem"), id(&s, "candle"), id(&s, "walrus"));
+    put(&mut s, 0, 0, candle);
+    put(&mut s, 0, 1, walrus);
+    put(&mut s, 1, 5, golem);
+    s.glow(&mut vec![]);
+    s.act(Action::Play { hand: 0, lane: None }).unwrap();
+    // The signal 3 + 4 − 2, the walrus (no signal) 3 − 2, the candle 0.
+    assert_eq!(s.sides[1].sleep, SLEEP - 5 - 1);
+    // The late melting isn't a blow.
+    s.turn = LATE - 1;
+    s.sides[0].lanes = [const { None }; LANES];
+    s.side = 0;
+    let before = s.sides[1].sleep;
+    s.act(PASS).unwrap();
+    assert_eq!(s.sides[1].sleep, before - 1);
+}

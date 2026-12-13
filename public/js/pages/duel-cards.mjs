@@ -1,6 +1,6 @@
 import {h} from '../dom.mjs'
 import {t} from '../i18n.mjs'
-import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, ON, DO, TO, at, face, mood, much, title, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, HUE, GROWS, ON, DO, TO, at, may, face, mood, much, title, words} from './duel-card.mjs'
 
 // The cards: the deck put together, one's own cards made. Kept in the
 // browser: `own` the plans by a key, `deck` what's in each place
@@ -331,14 +331,18 @@ export function cardsPage(stage, rules, leave) {
             const change = make => {
                 const fresh = {on: r.on, do: make, ...(r.if && {if: r.if})}
                 if (make !== 'moon') fresh.by = by ?? {n: 1}
-                if (['hit', 'heal', 'might'].includes(make)) fresh.to = r.to && !(make === 'might' && r.to.endsWith('sleep')) ? r.to : make === 'hit' ? 'across' : 'own'
+                const beasts = ['might', 'armor'].includes(make)
+                if (beasts || make === 'hit' || make === 'heal') fresh.to = r.to && !(beasts && r.to.endsWith('sleep')) ? r.to : make === 'hit' ? 'across' : 'own'
                 if (make === 'supply') Object.assign(fresh, {foe: false, color: null})
                 card.rules[i] = fresh
             }
-            const to = r.do === 'might' ? Object.fromEntries(Object.entries(TO).filter(([k]) => !k.endsWith('sleep'))) : TO
+            const to = ['might', 'armor'].includes(r.do) ? Object.fromEntries(Object.entries(TO).filter(([k]) => !k.endsWith('sleep'))) : TO
             return h('fieldset', {},
-                card.beast && field('Когда', select(ON, r.on, x => r.on = x)),
-                field('Что', select(DO, r.do, change, true)),
+                card.beast && field('Когда', select(ON, r.on, x => {
+                    r.on = x
+                    if (!may(r.do, x)) change('might')
+                }, true)),
+                field('Что', select(Object.fromEntries(Object.entries(DO).filter(([k]) => may(k, r.on))), r.do, change, true)),
                 r.to && field('Кому', select(to, r.to, x => r.to = x)),
                 r.do === 'supply' && field('Чей', select({mine: 'свой', foe: 'чужой'}, r.foe ? 'foe' : 'mine', x => r.foe = x === 'foe')),
                 r.do === 'supply' && field('Какой', select({'': 'каждый', ...HUE}, r.color ?? '', x => r.color = x || null)),
@@ -362,6 +366,7 @@ export function cardsPage(stage, rules, leave) {
                         else {
                             beast = card.beast
                             card.beast = null
+                            card.rules = card.rules.filter(r => may(r.do, 'play'))
                             for (const r of card.rules) r.on = 'play'
                         }
                     }, true))),

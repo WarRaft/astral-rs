@@ -74,6 +74,8 @@ pub enum Trigger {
     /// It lost health and lives.
     Hurt,
     Death,
+    /// Not a moment: holds all the while the beast is in play (`Act::lasts`).
+    While,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -157,13 +159,19 @@ impl Amount {
 pub enum Act {
     Hit { to: Target, by: Amount },
     Heal { to: Target, by: Amount },
-    /// Attack up (or down).
+    /// Attack up (or down); `While`: only as long as the rule's beast is there.
     Might { to: Target, by: Amount },
     /// A supply (none named: each) up or down, one's own or the enemy's.
     Supply { foe: bool, color: Option<Hue>, by: Amount },
     Draw { by: Amount },
     /// The moon turns to this (the chosen) lane.
     Moon,
+    /// The next three are only `While`. Armor up (or down).
+    Armor { to: Target, by: Amount },
+    /// Every blow on its owner's sleep is so much weaker.
+    Guard { by: Amount },
+    /// Every hit of its owner's signals is so much stronger.
+    Signal { by: Amount },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -314,9 +322,19 @@ impl Place {
 }
 
 impl Act {
+    /// May it be done at a moment; may it last.
+    fn lasts(self) -> [bool; 2] {
+        match self {
+            Act::Might { .. } => [true, true],
+            Act::Armor { .. } | Act::Guard { .. } | Act::Signal { .. } => [false, true],
+            _ => [true, false],
+        }
+    }
+
     fn by(&mut self) -> Option<&mut Amount> {
         match self {
-            Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Might { by, .. } | Act::Supply { by, .. } | Act::Draw { by } => Some(by),
+            Act::Hit { by, .. } | Act::Heal { by, .. } | Act::Might { by, .. } | Act::Supply { by, .. } | Act::Draw { by }
+            | Act::Armor { by, .. } | Act::Guard { by } | Act::Signal { by } => Some(by),
             Act::Moon => None,
         }
     }
@@ -328,7 +346,7 @@ impl Plan {
         let added = if self.beast.is_some() { &mood.beast } else { &mood.signal };
         let rules = self.rules.iter().chain(added).map(|&rule| {
             let mut rule = rule;
-            let least = if matches!(rule.act, Act::Might { .. } | Act::Supply { .. }) { -MOST } else { 0 };
+            let least = if matches!(rule.act, Act::Might { .. } | Act::Supply { .. } | Act::Armor { .. }) { -MOST } else { 0 };
             if let Some(by) = rule.act.by() {
                 // With a supply added a minus still counts.
                 let least = if by.of.is_some() { -MOST } else { least };
@@ -382,8 +400,11 @@ impl Plan {
         }
         for rule in &self.rules {
             let mut act = rule.act;
-            if matches!(act, Act::Might { to, .. } if to.sleep()) {
-                return Err("У сна нет урона");
+            if matches!(act, Act::Might { to, .. } | Act::Armor { to, .. } if to.sleep()) {
+                return Err("У сна нет ни урона, ни брони");
+            }
+            if !act.lasts()[(rule.on == Trigger::While) as usize] {
+                return Err("«Пока на поле» бывают только сила, броня, защита сна и урон заклинаний");
             }
             if act.by().is_some_and(|by| !by.check()) || rule.when.is_some_and(|w| !w.than.check()) {
                 return Err("Величина навыка вне пределов");

@@ -75,4 +75,10 @@ fn nonsense_is_refused_strength_is_not() {
     ] {
         assert!(plan(None, vec![Rule { on, act, when: None }]).check().is_err(), "{act:?}");
     }
+    let might = Act::Might { to: Target::Near, by: by(1, 0) };
+    let guard = Act::Guard { by: by(1, 0) };
+    for (on, act, fine) in [(Trigger::While, might, true), (Trigger::While, guard, true), (Trigger::Turn, guard, false), (Trigger::While, Act::Draw { by: by(1, 0) }, false)] {
+        assert_eq!(plan(Some(body), vec![Rule { on, act, when: None }]).check().is_ok(), fine, "{on:?} {act:?}");
+    }
+    assert!(plan(None, vec![Rule { on: Trigger::While, act: might, when: None }]).check().is_err());
 }

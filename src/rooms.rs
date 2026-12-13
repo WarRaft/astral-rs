@@ -349,6 +349,7 @@ impl Room {
             "side": s.side,
             "turn": s.turn,
             "moon": s.moon,
+            "auras": s.auras,
             "winner": s.winner,
             "sides": [side(0), side(1)],
             "hand": s.sides[seat].hand,

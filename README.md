@@ -66,6 +66,10 @@ the lanes beside.
 - Triggers: `play`, `turn`, `strike`, `kill`, `hurt`, `death`; a signal
   has only `play`.
 - Acts: `hit`, `heal`, `might` (attack), `supply`, `draw`, `moon`.
+- `"on": "while"` is no moment: the rule holds as long as the beast is in
+  play. Its acts: `might` and `armor` (to beasts), `guard` (blows on one's
+  sleep are weaker), `signal` (one's signals hit harder). Equal ones add
+  up. Reckoned after each blow and each rule (`Auras`).
 - Triggers wait in one line, first come, first served: always the same
   outcome. A chain is cut at 60, so a card that sets itself off can't
   hang the server.

@@ -1,7 +1,7 @@
 import {h, api} from '../dom.mjs'
 import {t} from '../i18n.mjs'
 import {defs} from './duel-art.mjs'
-import {COLORS, COLOR, FEELING, OPPOSITE, ON, face, learn, much, title, words} from './duel-card.mjs'
+import {COLORS, COLOR, FEELING, OPPOSITE, ON, face, learn, much, shield, title, words} from './duel-card.mjs'
 import {cardsPage, deck} from './duel-cards.mjs'
 
 // «Чужой сон»: the duel's page. The server has the rules: it says which
@@ -61,6 +61,7 @@ export async function duel(main) {
                 h('li', {}, t('Существо бьёт того, кто напротив. Если там пусто, бьёт по сну врага. Новое существо ждёт один ход.')),
                 h('li', {}, t('Существо в лунном свете бьёт на 2 сильнее, чьё бы оно ни было. Луна сдвигается, когда сходили оба.')),
                 h('li', {}, t('Гнев против страха, радость против печали, доверие против отвращения: по цвету-антагонисту удар и заклинание сильнее на {n}.', {n: rules.opposed})),
+                h('li', {}, t('«Пока на поле» действует, пока существо живо. Одинаковые усиления складываются. Щит с цифрой — броня: каждый удар слабее на столько.')),
                 h('li', {}, t('Место в колоде решает, какой будет карта: цвет даёт ей чувство, номер — цену и силу. Одна и та же Сова бывает Скучной и Ужасной.')),
                 h('li', {}, t('Цифры на существе: урон и здоровье. С {n}-го хода сон тает сам.', {n: rules.late})))))
     }
@@ -132,7 +133,7 @@ function table(stage, rules, id, token, leave) {
         return h(`div.duel-keeper.${mine ? 'me' : 'foe'}${turn ? '.turn' : ''}`, {'data-keeper': i},
             h('span.duel-who', {}, mine ? t('Вы') : view.bot ? t('Машина') : t('Соперник')),
             h('span.duel-sleep', {title: t('Глубина сна')},
-                h('i', {style: `width:${s.sleep / rules.sleep * 100}%`}), h('b', {}, s.sleep)),
+                h('i', {style: `width:${s.sleep / rules.sleep * 100}%`}), h('b', {}, s.sleep), view.auras[i].guard > 0 && shield(view.auras[i].guard, t('Защита сна: каждый удар слабее на {n}', {n: view.auras[i].guard}))),
             h('span.duel-supplies', {}, ...COLORS.map((color, n) => {
                 const move = mine && !busy && view.moves.find(m => m.do === 'stock' && m.color === color)
                 return h(`button.duel-supply.${color}`, {
@@ -140,6 +141,7 @@ function table(stage, rules, id, token, leave) {
                     onclick: () => act(move),
                 }, `${t(COLOR[color])} `, h('b', {}, s.supply[n]), move && h('small', {}, '+2'))
             })),
+            view.auras[i].signal > 0 && h('span.duel-count', {}, t('Заклинания: +{n}', {n: view.auras[i].signal})),
             !mine && h('span.duel-count', {}, t('Карт: {n}', {n: s.cards})))
     }
 
@@ -186,7 +188,7 @@ function table(stage, rules, id, token, leave) {
             const move = aims.find(m => m.lane === lane)
             const berth = i => {
                 const a = view.sides[i].lanes[lane]
-                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a, view.sides[i].supply))
+                return h('div.duel-berth', {'data-berth': `${i}-${lane}`}, a && face(cards[a.card], a, view.sides[i].supply, {attack: view.auras[i].attack[lane], armor: view.auras[i].armor[lane]}))
             }
             return h(`button.duel-lane${view.moon === lane ? '.moon' : ''}${move ? '.aim' : ''}`,
                 {type: 'button', 'aria-disabled': `${!move}`, tabindex: move ? 0 : -1, 'aria-label': t('Линия {n}', {n: lane + 1}), onclick: () => act(move)},
@@ -288,6 +290,12 @@ function table(stage, rules, id, token, leave) {
             draw()
             pop(el.querySelector(`[data-keeper="${e.side}"]`), n)
             await wait(480)
+        } else if (e.ev === 'auras') {
+            const before = view.auras
+            view.auras = e.auras
+            draw()
+            e.auras.forEach((now, i) => now.attack.forEach((n, lane) => view.sides[i].lanes[lane] && pop(at(i, lane), n - before[i].attack[lane])))
+            await wait(300)
         } else if (e.ev === 'moon') {
             view.moon = e.lane
             draw()

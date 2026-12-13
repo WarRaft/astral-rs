@@ -74,6 +74,8 @@
 .duel-cost, .duel-stats { position: absolute; top: 4px; padding: 0 7px; border-radius: 4px; line-height: 22px; background: var(--ink) }
 .duel-cost { left: 4px; color: var(--tone) }
 .duel-stats { right: 4px }
+.duel-shield { position: absolute; top: 4px; left: 4px; width: 24px; height: 26px; line-height: 23px; text-align: center; font-size: 14px; color: var(--ink); background: var(--foam); clip-path: polygon(0 0, 100% 0, 100% 62%, 50% 100%, 0 62%) }
+.duel .duel-sleep .duel-shield { position: absolute; top: 2px; left: auto; right: 6px }
 .duel-stats .hurt { color: #ff9c8a }
 .duel-card.fresh .duel-art { opacity: .55 }
 

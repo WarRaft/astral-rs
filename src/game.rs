@@ -6,6 +6,10 @@
 //! line, and the line is gone through first come, first served, so the
 //! order is always one; a chain longer than `CHAIN` is cut there.
 //!
+//! A beast's `while` rules are no moment: what they give is `Auras`, summed
+//! (two alike give twice) and reckoned anew after each blow and each rule
+//! done, so a blow on many meets them all as they stood before it.
+//!
 //! A turn: each supply +1, a card drawn, own beasts' `turn`; then one
 //! action (a card, or 2 of a supply stocked); then own beasts fight what's
 //! across in their lane, or the sleep. The beast in the moon's lane hits
@@ -41,6 +45,16 @@ pub struct Afloat {
     pub fresh: bool,
 }
 
+/// What a side has of the `while` rules in play, its own and the enemy's.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Serialize)]
+pub struct Auras {
+    /// To the beasts in its lanes.
+    pub attack: [i32; LANES],
+    pub armor: [i32; LANES],
+    pub guard: i32,
+    pub signal: i32,
+}
+
 #[derive(Clone, Debug)]
 pub struct Side {
     pub sleep: i32,
@@ -74,6 +88,7 @@ pub enum Event {
     Health { side: usize, lane: usize, health: i32 },
     Sleep { side: usize, sleep: i32 },
     Moon { lane: usize },
+    Auras { auras: [Auras; 2] },
     Over { winner: usize },
 }
 
@@ -84,6 +99,7 @@ pub struct State {
     pub side: usize,
     pub turn: u32,
     pub moon: usize,
+    pub auras: [Auras; 2],
     right: bool,
     pub winner: Option<usize>,
     /// Every card of this duel; elsewhere a card is its place here.
@@ -124,6 +140,7 @@ impl State {
             side: 0,
             turn: 1,
             moon: 0,
+            auras: Default::default(),
             right: true,
             winner: None,
             cards,
@@ -237,6 +254,7 @@ impl State {
                 let n = &mut self.sides[side].supply[color as usize];
                 *n = (*n + FILL).min(MOST);
                 ev.push(Event::Stock { side, color });
+                self.glow(&mut ev);
             }
             Action::Play { hand, lane } => {
                 let me = &mut self.sides[side];
@@ -250,6 +268,7 @@ impl State {
                     }
                     _ => me.spent.push(id),
                 }
+                self.glow(&mut ev);
                 self.fire(side, id, lane, Trigger::Play);
                 self.settle(&mut ev);
             }
@@ -273,6 +292,7 @@ impl State {
             *n = (*n + 1).min(MOST);
         }
         self.draw(side);
+        self.glow(ev);
         for lane in 0..LANES {
             if let Some(beast) = &self.sides[side].lanes[lane] {
                 self.fire(side, beast.card, Some(lane), Trigger::Turn);
@@ -309,13 +329,14 @@ impl State {
                 if self.sides[foe].lanes[l].is_some() {
                     let over = self.hit(foe, l, blow, self.cards[card].color, ev);
                     if beast.pierce && l == lane && over > 0 {
-                        self.stir(foe, over, ev);
+                        self.wound(foe, over, ev);
                     }
                     killed |= self.sides[foe].lanes[l].is_none();
                 } else if l == lane {
-                    self.stir(foe, blow, ev);
+                    self.wound(foe, blow, ev);
                 }
             }
+            self.glow(ev);
             if killed {
                 self.fire(side, card, Some(lane), Trigger::Kill);
             }
@@ -341,7 +362,8 @@ impl State {
         let Some(beast) = &mut s.lanes[lane] else { return 0 };
         let card = &self.cards[beast.card];
         let opposed = if n > 0 && from.opposite() == card.color { OPPOSED } else { 0 };
-        let n = n + opposed - card.beast.map_or(0, |b| b.armor);
+        let armor = card.beast.map_or(0, |b| b.armor) + self.auras[side].armor[lane];
+        let n = n + opposed - armor.max(0);
         if n <= 0 {
             return 0;
         }
@@ -354,6 +376,39 @@ impl State {
         }
         self.fire(side, card, Some(lane), if health > 0 { Trigger::Hurt } else { Trigger::Death });
         -health
+    }
+
+    /// A blow on a sleep: what guards it takes its part.
+    fn wound(&mut self, side: usize, n: i32, ev: &mut Vec<Event>) {
+        self.stir(side, (n - self.auras[side].guard).max(0), ev);
+    }
+
+    /// The auras as they are now.
+    fn glow(&mut self, ev: &mut Vec<Event>) {
+        if self.winner.is_some() {
+            return;
+        }
+        let mut now = [Auras::default(); 2];
+        for side in 0..2 {
+            for lane in 0..LANES {
+                let Some(beast) = &self.sides[side].lanes[lane] else { continue };
+                let card = &self.cards[beast.card];
+                for rule in card.rules.iter().filter(|r| r.on == Trigger::While && self.holds(side, r, card.color)) {
+                    let n = |by| self.amount(side, by, card.color);
+                    match rule.act {
+                        Act::Might { to, by } => self.beasts(side, to, Some(lane)).into_iter().for_each(|(s, l)| now[s].attack[l] += n(by)),
+                        Act::Armor { to, by } => self.beasts(side, to, Some(lane)).into_iter().for_each(|(s, l)| now[s].armor[l] += n(by)),
+                        Act::Guard { by } => now[side].guard += n(by).max(0),
+                        Act::Signal { by } => now[side].signal += n(by).max(0),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        if now != self.auras {
+            self.auras = now;
+            ev.push(Event::Auras { auras: now });
+        }
     }
 
     /// A sleep weaker by `n` (less than 0: stronger, up to `SLEEP`).
@@ -406,20 +461,21 @@ impl State {
             }
             for rule in rules() {
                 if self.holds(side, rule, cards[card].color) {
-                    self.run(side, rule.act, cards[card].color, lane, ev);
+                    self.run(side, rule.act, &cards[card], lane, ev);
+                    self.glow(ev);
                 }
             }
         }
     }
 
     /// How hard a beast strikes now: its own attack, and what it has of a
-    /// supply; the moon not counted.
+    /// supply and of auras; the moon not counted.
     pub fn attack(&self, side: usize, lane: usize) -> i32 {
         let Some(beast) = &self.sides[side].lanes[lane] else { return 0 };
         let more = self.cards[beast.card].beast.map_or(0, |b| {
             b.of.map_or(0, |hue| self.sides[side].supply[hue.of(self.cards[beast.card].color) as usize] / b.per)
         });
-        (beast.attack + more).clamp(0, MOST)
+        (beast.attack + more + self.auras[side].attack[lane]).clamp(0, MOST)
     }
 
     /// `own`: the color of the rule's card.
@@ -459,14 +515,15 @@ impl State {
         places.into_iter().filter(|&(s, l)| self.sides[s].lanes[l].is_some()).collect()
     }
 
-    fn run(&mut self, side: usize, act: Act, own: Color, lane: Option<usize>, ev: &mut Vec<Event>) {
-        let foe = 1 - side;
+    fn run(&mut self, side: usize, act: Act, card: &Card, lane: Option<usize>, ev: &mut Vec<Event>) {
+        let (foe, own) = (1 - side, card.color);
         match act {
             Act::Hit { to, by } => {
-                let n = self.amount(side, by, own).max(0);
+                let more = if card.beast.is_none() { self.auras[side].signal } else { 0 };
+                let n = self.amount(side, by, own).max(0) + more;
                 match to {
-                    Target::MySleep => self.stir(side, n, ev),
-                    Target::FoeSleep => self.stir(foe, n, ev),
+                    Target::MySleep => self.wound(side, n, ev),
+                    Target::FoeSleep => self.wound(foe, n, ev),
                     _ => {
                         for (s, l) in self.beasts(side, to, lane) {
                             self.hit(s, l, n, own, ev);
@@ -519,6 +576,8 @@ impl State {
                     ev.push(Event::Moon { lane });
                 }
             }
+            // Only `While`: `glow`.
+            Act::Armor { .. } | Act::Guard { .. } | Act::Signal { .. } => {}
         }
     }
 }
